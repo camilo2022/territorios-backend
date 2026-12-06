@@ -40,7 +40,9 @@ return [
 
         'public' => [
             'driver' => 'local',
-            'root' => storage_path('app/public'),
+            // En el servidor (cPanel) los archivos públicos viven dentro del docroot (public_html/.../storage) para que Apache
+            // los sirva sin symlinks (repositories/ es 700); PUBLIC_DISK_ROOT apunta allí. En local sigue siendo storage/app/public.
+            'root' => env('PUBLIC_DISK_ROOT', storage_path('app/public')),
             'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage',
             'visibility' => 'public',
             'throw' => false,
@@ -74,7 +76,7 @@ return [
     */
 
     'links' => [
-        public_path('storage') => storage_path('app/public'),
+        public_path('storage') => env('PUBLIC_DISK_ROOT', storage_path('app/public')),
     ],
 
 ];
