@@ -48,23 +48,12 @@ class DemoSeeder extends Seeder
         $cities = City::whereIn('department_id', $nds)->whereIn('name', ['Cúcuta', 'Puerto Santander'])->pluck('id', 'name');
         $notify = app(NotificationService::class);
 
-        // Usuarios: admin (global, sin congregaciones) ya existe; prueba y el equipo de Metrópolis; dos de Aeropuerto Norte
+        // Congregaciones y su único usuario
         $metropolis = Congregation::create(['name' => 'Metrópolis', 'city_id' => $cities['Cúcuta']]);
         $norte = Congregation::create(['name' => 'Aeropuerto Norte', 'city_id' => $cities['Cúcuta']]);
-        $admin = User::where('username', 'admin')->first();
-        $people = [
-            ['cammilo.acacio', 'Cammilo Acacio', 'admin', 'P4ssw0rd', $metropolis], ['prueba', 'Usuario de Prueba', 'admin', 'Prueba2026*', null], ['encargado', 'Elena Encargada', 'territory_manager', 'Demo2026*', null],
-            ['coordinador', 'Carlos Coordinador', 'outing_coordinator', 'Demo2026*', null], ['capitan', 'Juan Pérez', 'captain', 'Demo2026*', null],
-            ['capitan2', 'Ana Pérez', 'captain', 'Demo2026*', null], ['publicador', 'Pedro Publicador', 'publisher', 'Demo2026*', null],
-            ['norte', 'Nora Encargada (Norte)', 'territory_manager', 'Demo2026*', $norte], ['capitan_norte', 'Luis Gómez', 'captain', 'Demo2026*', $norte],
-        ];
-        foreach ($people as [$username, $name, $role, $password, $congregation]) {
-            $u = User::firstOrCreate(['username' => $username], ['name' => $name, 'password' => $password, 'active' => true, 'email' => $username === 'cammilo.acacio' ? 'cammilo.acacio@territorios.test' : ($username === 'prueba' ? 'prueba@territorios.test' : null)]);
-            $u->syncRoles([$role]);
-            if ($congregation) {
-                $u->congregations()->syncWithoutDetaching([$congregation->id]);
-            }
-        }
+        $admin = User::where('username', 'camilo.acacio')->first();
+        // Un solo usuario: camilo.acacio (administrador) queda asociado a Metrópolis
+        $admin->congregations()->syncWithoutDetaching([$metropolis->id]);
         $notify->notify('congregation_created', $metropolis->id, 'Administrador creó la congregación Metrópolis (Cúcuta).', $admin, 'congregation', $metropolis->id, [], now()->subDays(130));
         $notify->notify('congregation_created', $norte->id, 'Administrador creó la congregación Aeropuerto Norte (Cúcuta).', $admin, 'congregation', $norte->id, [], now()->subDays(130));
 
@@ -125,7 +114,7 @@ class DemoSeeder extends Seeder
                         'color' => self::COLORS[($i + $j) % count(self::COLORS)],
                     ]);
                     TerritoryBlocks::sync($t, $group->pluck('id')->all());
-                    $notify->territoryCreated($t->fresh('neighborhood'), $group->count(), User::where('username', $key === 'norte' ? 'norte' : 'encargado')->first(), now()->subDays(125));
+                    $notify->territoryCreated($t->fresh('neighborhood'), $group->count(), $admin, now()->subDays(125));
                     $territories[$key][] = $t->fresh();
                     $made++;
                 }
@@ -196,9 +185,7 @@ class DemoSeeder extends Seeder
     {
         $service = app(TerritoryService::class);
         $notify = app(NotificationService::class);
-        $juan = User::where('username', 'capitan')->first();
-        $ana = User::where('username', 'capitan2')->first();
-        $coordinator = User::where('username', 'coordinador')->first();
+        $juan = $ana = $coordinator = User::where('username', 'camilo.acacio')->first();
         $ids = fn (Territory $t) => $t->blocks()->orderBy('sort_order')->orderBy('id')->pluck('id')->all();
         $record = fn (Territory $t, int $days, User $who, ?array $partial = null, ?Outing $outing = null) => $service->record(array_filter([
             'outing_id' => $outing?->id, 'territory_id' => $outing ? null : $t->id, 'performed_on' => now()->subDays($days)->toDateString(),
@@ -236,7 +223,7 @@ class DemoSeeder extends Seeder
         }
         foreach ($theirs as $k => $t) {
             if ($k === 0) {
-                $record($t, 20, User::where('username', 'capitan_norte')->first());
+                $record($t, 20, User::where('username', 'camilo.acacio')->first());
             }
         }
 

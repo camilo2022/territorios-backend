@@ -36,7 +36,7 @@ class DemoSeederTest extends TestCase
         $this->assertGreaterThan(0, Block::where('neighborhood_id', $aeropuerto->id)->whereNull('congregation_id')->count());
 
         // Metrópolis ve sus manzanas con los tres colores; no ve las de Aeropuerto Norte
-        Sanctum::actingAs(User::where('username', 'cammilo.acacio')->first());
+        Sanctum::actingAs(User::where('username', 'camilo.acacio')->first());
         $features = collect($this->getJson('/api/blocks/map')->assertOk()->json('data.features'));
         $metro = \App\Models\Congregation::where('name', 'Metrópolis')->first();
         $this->assertSame(Block::where('congregation_id', $metro->id)->whereNotNull('geometry')->count(), $features->count());
@@ -45,9 +45,9 @@ class DemoSeederTest extends TestCase
         $this->assertGreaterThan(5, $this->getJson('/api/notifications/all')->json('data.total'));
         $this->getJson('/api/auth/user')->assertJsonPath('data.navegation.0.name', 'Configuración');
 
-        Sanctum::actingAs(User::where('username', 'norte')->first());
-        $this->getJson('/api/territories/all')->assertJsonPath('data.total', 3);
-        $this->assertSame(0, collect($this->getJson('/api/notifications/all')->json('data.data'))->where('congregation', 'Metrópolis')->count());
+        $norte = \App\Models\Congregation::where('name', 'Aeropuerto Norte')->first();
+        $this->assertSame(3, Territory::withoutGlobalScopes()->where('congregation_id', $norte->id)->count());
+        $this->assertSame(1, User::count());
         $this->assertGreaterThan(0, Notification::withoutGlobalScopes()->where('congregation_id', $metro->id)->where('type', 'territory_worked')->count());
     }
 }

@@ -9,8 +9,9 @@ class UserSeeder extends Seeder
 {
     public function run(): void
     {
-        $admin = User::firstOrCreate(['username' => 'admin'], [
-            'name' => 'Administrador', 'email' => 'admin@territorios.test', 'password' => 'Admin2026*', 'active' => true,
+        // Único usuario del sistema (administrador)
+        $admin = User::firstOrCreate(['username' => 'camilo.acacio'], [
+            'name' => 'Camilo Acacio', 'email' => 'camilo.acacio@territorios.test', 'password' => 'P4ssw0rd', 'active' => true,
         ]);
         $admin->syncRoles(['admin']);
     }
