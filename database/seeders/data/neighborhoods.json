@@ -1,0 +1,455 @@
+[
+  {
+    "name": "Virgilio Barco",
+    "slug": "virgilio-barco",
+    "city": "Cúcuta",
+    "file": "virgilio-barco-blocks.geojson",
+    "source": "osm-point",
+    "notes": "Nodo OSM place=neighbourhood 'Virgilio Barco' (Comuna 6); sin contorno: cuadro de ~660 m alrededor del punto. Manzanas compartidas con barrios vecinos asignadas al centro más cercano.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.50419,
+            7.93755
+          ],
+          [
+            -72.49819,
+            7.93755
+          ],
+          [
+            -72.49819,
+            7.94355
+          ],
+          [
+            -72.50419,
+            7.94355
+          ],
+          [
+            -72.50419,
+            7.93755
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.94055,
+      -72.50119
+    ]
+  },
+  {
+    "name": "6 de Reyes",
+    "slug": "seis-de-reyes",
+    "city": "Cúcuta",
+    "file": "seis-de-reyes-blocks.geojson",
+    "source": "osm-point",
+    "notes": "DUDOSO: no existe '6/Seis de Reyes' ni 'Los Reyes' en OSM ni en el listado de barrios de la Comuna 6 (ICBF). Se usó 'Barrio 6 de Enero' (Día de Reyes = 6 de enero), nodo OSM en la Comuna 9 Suroccidental, lejos de los demás. Alternativa posible: '6 de Mayo' (Comuna 6, sin datos en OSM). Verificar.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.515114,
+            7.898006
+          ],
+          [
+            -72.509114,
+            7.898006
+          ],
+          [
+            -72.509114,
+            7.904006
+          ],
+          [
+            -72.515114,
+            7.904006
+          ],
+          [
+            -72.515114,
+            7.898006
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.901006,
+      -72.512114
+    ]
+  },
+  {
+    "name": "El Cerrito",
+    "slug": "el-cerrito",
+    "city": "Cúcuta",
+    "file": "el-cerrito-blocks.geojson",
+    "source": "osm-point",
+    "notes": "Nodo OSM place=neighbourhood 'Barrio El Cerrito' (norte, cerca del río Pamplonita); sin contorno: cuadro de ~660 m. Zona periurbana con pocas calles mapeadas: pocas manzanas y grandes.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.4841,
+            7.95073
+          ],
+          [
+            -72.4781,
+            7.95073
+          ],
+          [
+            -72.4781,
+            7.95673
+          ],
+          [
+            -72.4841,
+            7.95673
+          ],
+          [
+            -72.4841,
+            7.95073
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.95373,
+      -72.4811
+    ]
+  },
+  {
+    "name": "San Gerardo",
+    "slug": "san-gerardo",
+    "city": "Cúcuta",
+    "file": "san-gerardo-blocks.geojson",
+    "source": "approximate",
+    "notes": "APROXIMADO: no está en OSM. Según prensa local (La Opinión) está en la Comuna 6, sector de la cárcel Modelo, a orillas del río Pamplonita por la vía a San Faustino; se tomó el núcleo de calles al norte del complejo carcelario (INPEC, OSM). Casi todas las calles son sin salida: muy pocas manzanas cerradas.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.4925,
+            7.9435
+          ],
+          [
+            -72.4875,
+            7.9435
+          ],
+          [
+            -72.4875,
+            7.9485
+          ],
+          [
+            -72.4925,
+            7.9485
+          ],
+          [
+            -72.4925,
+            7.9435
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.946,
+      -72.49
+    ]
+  },
+  {
+    "name": "El Tunal",
+    "slug": "el-tunal",
+    "city": "Cúcuta",
+    "file": "el-tunal-blocks.geojson",
+    "source": "approximate",
+    "notes": "APROXIMADO: no está en OSM (la 'Cancha El Tunal' de OSM está en la Comuna 8, otro sector). El barrio figura en la Comuna 6 (ICBF) y Colinas del Tunal se ubica cerca de la cárcel Modelo; se tomó el sector de lomas entre Virgilio Barco y la glorieta de la cárcel. Verificar.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.4977,
+            7.9383
+          ],
+          [
+            -72.4933,
+            7.9383
+          ],
+          [
+            -72.4933,
+            7.9427
+          ],
+          [
+            -72.4977,
+            7.9427
+          ],
+          [
+            -72.4977,
+            7.9383
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.9405,
+      -72.4955
+    ]
+  },
+  {
+    "name": "Metrópolis",
+    "slug": "metropolis",
+    "city": "Cúcuta",
+    "file": "metropolis-blocks.geojson",
+    "source": "approximate",
+    "notes": "APROXIMADO: el barrio no está en OSM; figura en la Comuna 6 (ICBF). Centrado en el POI OSM 'Albergue Metrópolis' (Av. 2A, Colinas del Salado); cuadro de ~660 m.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.49443,
+            7.93324
+          ],
+          [
+            -72.48843,
+            7.93324
+          ],
+          [
+            -72.48843,
+            7.93924
+          ],
+          [
+            -72.49443,
+            7.93924
+          ],
+          [
+            -72.49443,
+            7.93324
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.93624,
+      -72.49143
+    ]
+  },
+  {
+    "name": "García Herreros",
+    "slug": "garcia-herreros",
+    "city": "Cúcuta",
+    "file": "garcia-herreros-blocks.geojson",
+    "source": "osm-point",
+    "notes": "Nodo OSM place=neighbourhood 'García Herreros' (Comuna 6); sin contorno: cuadro de ~660 m alrededor del punto.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.49717,
+            7.92914
+          ],
+          [
+            -72.49117,
+            7.92914
+          ],
+          [
+            -72.49117,
+            7.93514
+          ],
+          [
+            -72.49717,
+            7.93514
+          ],
+          [
+            -72.49717,
+            7.92914
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.93214,
+      -72.49417
+    ]
+  },
+  {
+    "name": "Aeropuerto",
+    "slug": "aeropuerto",
+    "city": "Cúcuta",
+    "file": "aeropuerto-blocks.geojson",
+    "source": "approximate",
+    "notes": "Desde la calle 15 con avenida 2 hasta la calle 24. Barrio completo aproximado: OSM solo tiene la relación 'Aeropuerto' (terrenos del aeropuerto Camilo Daza), así que el contorno es el sector residencial al este de la pista (colegio Municipal Aeropuerto): borde del aeropuerto al oeste, calle 1 al sur, avenidas 1-2 al este y calle 25 al norte. La parte 'metropolis' (properties.part) es la franja entre la calle 15 y la calle 24 a ambos lados de la avenida 2 (de la avenida 3 a la avenida 1), con los nombres de calle de OSM.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.5043,
+            7.9281
+          ],
+          [
+            -72.50538,
+            7.92834
+          ],
+          [
+            -72.50726,
+            7.92916
+          ],
+          [
+            -72.50716,
+            7.93347
+          ],
+          [
+            -72.50727,
+            7.93416
+          ],
+          [
+            -72.50755,
+            7.93472
+          ],
+          [
+            -72.50805,
+            7.93539
+          ],
+          [
+            -72.50942,
+            7.93587
+          ],
+          [
+            -72.5107,
+            7.9366
+          ],
+          [
+            -72.51,
+            7.9446
+          ],
+          [
+            -72.502,
+            7.942
+          ],
+          [
+            -72.5017,
+            7.937
+          ],
+          [
+            -72.5042,
+            7.929
+          ],
+          [
+            -72.5043,
+            7.9281
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.934493,
+      -72.506538
+    ],
+    "metropolis_part": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.5042914,
+            7.9364228
+          ],
+          [
+            -72.503173,
+            7.9412157
+          ],
+          [
+            -72.500744,
+            7.9400591
+          ],
+          [
+            -72.5022097,
+            7.9353691
+          ],
+          [
+            -72.5042914,
+            7.9364228
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "name": "Cenabastos",
+    "slug": "cenabastos",
+    "city": "Cúcuta",
+    "file": "cenabastos-blocks.geojson",
+    "source": "osm-point",
+    "notes": "Central de Abastos (OSM amenity=marketplace, way 69314107); cuadro que cubre el contorno de la central y su entorno. Incluye vías de servicio internas para formar los pabellones.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.4957,
+            7.9225
+          ],
+          [
+            -72.4889,
+            7.9225
+          ],
+          [
+            -72.4889,
+            7.928
+          ],
+          [
+            -72.4957,
+            7.928
+          ],
+          [
+            -72.4957,
+            7.9225
+          ]
+        ]
+      ]
+    },
+    "center": [
+      7.92524,
+      -72.49234
+    ]
+  },
+  {
+    "name": "Puerto Santander",
+    "slug": "puerto-santander",
+    "city": "Puerto Santander",
+    "file": "puerto-santander-blocks.geojson",
+    "source": "approximate",
+    "notes": "Municipio de Puerto Santander (N. de S.). Se conservan las 54 manzanas existentes; la geometría es el rectángulo que envuelve esas manzanas.",
+    "geometry": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -72.4156828,
+            8.3567313
+          ],
+          [
+            -72.4010531,
+            8.3567313
+          ],
+          [
+            -72.4010531,
+            8.3709831
+          ],
+          [
+            -72.4156828,
+            8.3709831
+          ],
+          [
+            -72.4156828,
+            8.3567313
+          ]
+        ]
+      ]
+    },
+    "center": [
+      8.363857,
+      -72.408368
+    ]
+  }
+]

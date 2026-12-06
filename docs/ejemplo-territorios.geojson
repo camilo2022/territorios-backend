@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "kind": "territory", "number": "T-30", "name": "Ejemplo", "color": "#7c3aed", "zone": "Zona Norte" },
+      "geometry": { "type": "Polygon", "coordinates": [[[-72.5100, 7.9500], [-72.5000, 7.9500], [-72.5000, 7.9400], [-72.5100, 7.9400], [-72.5100, 7.9500]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "kind": "block", "territory": "T-30", "code": "M-30-01", "neighborhood": "Centro", "order": 1 },
+      "geometry": { "type": "Polygon", "coordinates": [[[-72.5100, 7.9500], [-72.5050, 7.9500], [-72.5050, 7.9450], [-72.5100, 7.9450], [-72.5100, 7.9500]]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "kind": "block", "territory": "T-30", "code": "M-30-02", "neighborhood": "Centro", "order": 2 },
+      "geometry": { "type": "Polygon", "coordinates": [[[-72.5050, 7.9500], [-72.5000, 7.9500], [-72.5000, 7.9450], [-72.5050, 7.9450], [-72.5050, 7.9500]]] }
+    }
+  ]
+}

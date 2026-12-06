@@ -1,0 +1,27 @@
+<?php
+
+return [
+    'accepted' => 'Debes aceptar :attribute.',
+    'alpha_dash' => ':attribute solo puede tener letras, números, guiones y guiones bajos.',
+    'array' => ':attribute debe ser una lista.',
+    'before_or_equal' => ':attribute no puede ser una fecha futura.',
+    'between' => ['numeric' => ':attribute debe estar entre :min y :max.', 'string' => ':attribute debe tener entre :min y :max caracteres.'],
+    'boolean' => ':attribute debe ser verdadero o falso.',
+    'date' => ':attribute no es una fecha válida.',
+    'different' => ':attribute debe ser distinto de :other.',
+    'email' => ':attribute no es un correo válido.',
+    'exists' => ':attribute seleccionado no es válido.',
+    'in' => ':attribute seleccionado no es válido.',
+    'integer' => ':attribute debe ser un número entero.',
+    'max' => ['numeric' => ':attribute no puede ser mayor que :max.', 'string' => ':attribute no puede tener más de :max caracteres.', 'array' => ':attribute no puede tener más de :max elementos.'],
+    'min' => ['numeric' => ':attribute debe ser al menos :min.', 'string' => ':attribute debe tener al menos :min caracteres.', 'array' => ':attribute debe tener al menos :min elementos.'],
+    'numeric' => ':attribute debe ser un número.',
+    'regex' => 'El formato de :attribute no es válido.',
+    'required' => 'Es obligatorio.',
+    'required_with' => 'Es obligatorio cuando se indica :values.',
+    'required_without' => 'Es obligatorio cuando no se indica :values.',
+    'string' => ':attribute debe ser texto.',
+    'unique' => 'Ya existe un registro con este valor.',
+    'uuid' => ':attribute no es un identificador válido.',
+    'attributes' => [],
+];
