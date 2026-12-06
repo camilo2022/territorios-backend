@@ -81,7 +81,7 @@ class ReportController extends Controller
 
             $pdf = Pdf::loadView('reports.territory-card', [
                 'territory' => $territory, 'blocks' => $blocks, 'stats' => $stats,
-                'svg' => $this->svg($blocks), 'doNotVisit' => $territory->id ? \App\Models\DoNotVisit::where('territory_id', $id)->where('active', true)->get() : collect(),
+                'svg' => $this->svg($blocks),
             ])->setPaper('letter');
 
             return $pdf->download("territorio-{$territory->number}.pdf");

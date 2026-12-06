@@ -5,7 +5,6 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BlockController;
 use App\Http\Controllers\CongregationController;
 use App\Http\Controllers\GeoController;
-use App\Http\Controllers\DoNotVisitController;
 use App\Http\Controllers\MeetingPointController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\NeighborhoodController;
@@ -100,7 +99,6 @@ Route::middleware('auth:sanctum')->group(function () use ($crud) {
     Route::get('/blocks/map', [BlockController::class, 'map'])->middleware('permission:territories.map');
     $crud('neighborhoods', NeighborhoodController::class, 'neighborhoods', \App\Models\Neighborhood::class, allOr: ['territories.store', 'congregations.update']);
     $crud('blocks', BlockController::class, 'blocks', \App\Models\Block::class);
-    $crud('do_not_visit', DoNotVisitController::class, 'do_not_visit', \App\Models\DoNotVisit::class);
 
     // Programación
     $crud('meeting_points', MeetingPointController::class, 'meeting_points', \App\Models\MeetingPoint::class, allOr: ['outings.store', 'outings.update']);

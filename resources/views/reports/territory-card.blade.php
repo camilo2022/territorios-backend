@@ -40,12 +40,5 @@
     @endforeach
   </table>
 
-  @if($doNotVisit->count())
-    <h3>No visitar</h3>
-    <table>
-      <tr><th>Dirección</th><th>Motivo</th></tr>
-      @foreach($doNotVisit as $d)<tr><td>{{ $d->address }}</td><td>{{ $d->reason }}</td></tr>@endforeach
-    </table>
-  @endif
 </body>
 </html>

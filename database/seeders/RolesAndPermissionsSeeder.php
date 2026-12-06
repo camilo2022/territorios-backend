@@ -27,7 +27,6 @@ class RolesAndPermissionsSeeder extends Seeder
         'meeting_points' => ['puntos de encuentro', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
         'outings' => ['salidas', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
         'records' => ['registros de predicación', ['all', 'find', 'store', 'audit']],
-        'do_not_visit' => ['direcciones de no visitar', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
     ];
 
     private const ACTION = [
@@ -86,20 +85,20 @@ class RolesAndPermissionsSeeder extends Seeder
         $roles = [
             'admin' => ['Administrador', 'Todo: usuarios, roles, configuración y territorios.', $names],
             'territory_manager' => ['Encargado de territorios', 'Crea y edita territorios, barrios y manzanas, y revisa el avance.', array_merge(
-                $only(['territories', 'neighborhoods', 'blocks', 'do_not_visit', 'reports'], ['audit']),
+                $only(['territories', 'neighborhoods', 'blocks', 'reports'], ['audit']),
                 $read('meeting_points', 'outings', 'records', 'countries', 'departments', 'cities', 'congregations'), ['territories.map', 'territories.history', 'territories.import', 'notifications.all'],
             )],
             'outing_coordinator' => ['Coordinador de salidas', 'Programa las salidas de la semana y escoge al capitán de cada una.', array_merge(
                 $only(['meeting_points', 'outings'], ['audit', 'delete', 'restore']),
-                $read('territories', 'blocks', 'records', 'do_not_visit', 'congregations'),
+                $read('territories', 'blocks', 'records', 'congregations'),
                 ['territories.map', 'territories.history', 'outings.assign_captain', 'outings.mine', 'notifications.all', 'reports.all', 'reports.view.territory_history', 'reports.view.territory_progress', 'reports.view.unworked', 'reports.view.outings'],
             )],
             'captain' => ['Capitán', 'Ve sus salidas y, al terminar, anota qué se trabajó.', array_merge(
-                $read('territories', 'blocks', 'meeting_points', 'outings', 'records', 'do_not_visit'),
-                ['territories.map', 'territories.history', 'outings.mine', 'outings.record', 'records.store', 'do_not_visit.store', 'do_not_visit.update', 'notifications.all', 'reports.all', 'reports.view.territory_history'],
+                $read('territories', 'blocks', 'meeting_points', 'outings', 'records'),
+                ['territories.map', 'territories.history', 'outings.mine', 'outings.record', 'records.store', 'notifications.all', 'reports.all', 'reports.view.territory_history'],
             )],
             'publisher' => ['Publicador', 'Ve las salidas de la semana y el mapa del territorio donde va a predicar.', array_merge(
-                $read('territories', 'blocks', 'meeting_points', 'outings', 'do_not_visit'), ['territories.map', 'outings.mine', 'notifications.all'],
+                $read('territories', 'blocks', 'meeting_points', 'outings'), ['territories.map', 'outings.mine', 'notifications.all'],
             )],
         ];
 

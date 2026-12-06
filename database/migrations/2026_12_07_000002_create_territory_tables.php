@@ -123,18 +123,6 @@ return new class extends Migration
             $table->unique(['preaching_record_id', 'block_id']);
         });
 
-        Schema::create('do_not_visit', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('territory_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('block_id')->nullable()->constrained()->nullOnDelete();
-            $table->string('address');
-            $table->string('reason')->nullable();
-            $table->date('noted_on')->nullable();
-            $table->boolean('active')->default(true);
-            $table->timestamps();
-            $table->softDeletes();
-        });
-
         // Notificaciones (pantalla "Eventos" y campana): una fila por evento de negocio, de una congregación.
         Schema::create('notifications', function (Blueprint $table) {
             $table->id();
@@ -157,7 +145,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('users', fn (Blueprint $t) => $t->dropColumn('notifications_read_at'));
-        foreach (['notifications', 'do_not_visit', 'preaching_record_blocks', 'preaching_records', 'outing_blocks', 'outings', 'territory_cycles', 'meeting_points', 'blocks', 'territories'] as $t) {
+        foreach (['notifications', 'preaching_record_blocks', 'preaching_records', 'outing_blocks', 'outings', 'territory_cycles', 'meeting_points', 'blocks', 'territories'] as $t) {
             Schema::dropIfExists($t);
         }
     }
