@@ -2,27 +2,30 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\GenerateReportRequest;
+use App\Http\Requests\Report\ReportAllRequest;
+use App\Http\Requests\Report\ReportFindRequest;
+use App\Http\Requests\Report\ReportGenerateRequest;
+use App\Http\Requests\Report\ReportTerritoryPdfRequest;
 use App\Models\Report;
 use App\Services\PermissionService;
 use App\Services\ReportEngine;
 use App\Models\Territory;
 use App\Services\TerritoryService;
+use App\Traits\ApiMessage;
 use App\Traits\ApiResponser;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Illuminate\Http\Request;
 
 /** Reportes dinámicos (definidos en la tabla `reports`, ver ReportEngine) y tarjeta de territorio en PDF. */
 class ReportController extends Controller
 {
-    use ApiResponser;
+    use ApiMessage, ApiResponser;
 
     public function __construct(private TerritoryService $service)
     {
     }
 
     /** Reportes que el usuario puede generar (cada uno con su permiso). */
-    public function all(Request $request)
+    public function all(ReportAllRequest $request)
     {
         try {
             $names = app(PermissionService::class)->names($request->user());
@@ -31,48 +34,76 @@ class ReportController extends Controller
                 ->get()->filter(fn (Report $r) => in_array($r->permission, $names, true))
                 ->map(fn (Report $r) => ['id' => $r->id, 'slug' => $r->slug, 'name' => $r->name, 'description' => $r->description, 'icon' => $r->icon])->values();
 
-            return $this->successResponse($reports);
+            return $this->successResponse(
+                $reports,
+                $this->getMessage('Success'),
+                200
+            );
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
-    public function find(Request $request, $id)
+    public function find(ReportFindRequest $request, $id)
     {
         try {
-            $report = $this->allowed($request, $id);
+            $report = Report::findOrFail($id);
+            if (! in_array($report->permission, app(PermissionService::class)->names($request->user()), true)) {
+                return $this->errorResponse(['message' => 'No tienes permiso para este reporte.'], 403);
+            }
 
-            return $this->successResponse(ReportEngine::describe($report));
+            return $this->successResponse(
+                ReportEngine::describe($report),
+                $this->getMessage('Success'),
+                200
+            );
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
     /** POST /reports/{id}/generate {fields: [claves], filters: {clave: valor}, page?, per_page?}. */
-    public function generate(GenerateReportRequest $request, ReportEngine $engine, $id)
+    public function generate(ReportGenerateRequest $request, ReportEngine $engine, $id)
     {
         try {
-            $report = $this->allowed($request, $id);
+            $report = Report::findOrFail($id);
+            if (! in_array($report->permission, app(PermissionService::class)->names($request->user()), true)) {
+                return $this->errorResponse(['message' => 'No tienes permiso para este reporte.'], 403);
+            }
             $data = $request->validated();
 
-            return $this->successResponse($engine->generate($report, $data['fields'] ?? [], $data['filters'] ?? [], $data['page'] ?? 1, $data['per_page'] ?? 50));
+            return $this->successResponse(
+                $engine->generate($report, $data['fields'] ?? [], $data['filters'] ?? [], $data['page'] ?? 1, $data['per_page'] ?? 50),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
-    }
-
-    private function allowed(Request $request, $id): Report
-    {
-        $report = Report::findOrFail($id);
-        if (! in_array($report->permission, app(PermissionService::class)->names($request->user()), true)) {
-            abort(403, 'No tienes permiso para este reporte.');
-        }
-
-        return $report;
     }
 
     /** Tarjeta de territorio en PDF: mapa de manzanas coloreado por estado + lista de manzanas. */
-    public function territoryPdf(Request $request, $id)
+    public function territoryPdf(ReportTerritoryPdfRequest $request, $id)
     {
         try {
             $territory = Territory::with('neighborhood:id,name')->findOrFail($id);
@@ -86,7 +117,13 @@ class ReportController extends Controller
 
             return $pdf->download("territorio-{$territory->number}.pdf");
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 

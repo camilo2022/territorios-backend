@@ -58,6 +58,43 @@ class OverpassClient
         }
     }
 
+    /**
+     * Centros de los edificios (ways building=*) del área, para saber si una cuadra tiene casas. Misma caché y servidores.
+     *
+     * @return array<array{0: float, 1: float}> [lat, lng]
+     */
+    public function buildings(array $bbox): array
+    {
+        [$s, $w, $n, $e] = array_map('floatval', $bbox);
+        $box = implode(',', array_map(fn ($v) => sprintf('%.3F', $v), [floor(($s - self::MARGIN) / self::STEP) * self::STEP, floor(($w - self::MARGIN) / self::STEP) * self::STEP, ceil(($n + self::MARGIN) / self::STEP) * self::STEP, ceil(($e + self::MARGIN) / self::STEP) * self::STEP]));
+        $file = $this->cachePath().'/bl_'.sha1($box).'.json';
+        if ($cached = $this->fromCache($file)) {
+            return $cached;
+        }
+        try {
+            return Cache::lock('overpass', 90)->block(60, function () use ($box, $file) {
+                if ($cached = $this->fromCache($file)) {
+                    return $cached;
+                }
+                $elements = $this->fetch($box, 'way["building"](%s);out center qt;');
+                $points = [];
+                foreach ($elements as $el) {
+                    if (isset($el['center']['lat'], $el['center']['lon'])) {
+                        $points[] = [round($el['center']['lat'], 6), round($el['center']['lon'], 6)];
+                    }
+                }
+                if (! is_dir(dirname($file))) {
+                    mkdir(dirname($file), 0775, true);
+                }
+                file_put_contents($file, json_encode(['bbox' => $box, 'elements' => $points]));
+
+                return $points;
+            });
+        } catch (LockTimeoutException) {
+            throw new \DomainException('OpenStreetMap está atendiendo otra búsqueda, intenta en unos segundos.');
+        }
+    }
+
     /** Área aproximada del bbox en km². */
     public static function km2(array $bbox): float
     {
@@ -66,9 +103,9 @@ class OverpassClient
         return abs($n - $s) * 110.574 * abs($e - $w) * 111.320 * cos(deg2rad(($s + $n) / 2));
     }
 
-    private function fetch(string $box): array
+    private function fetch(string $box, string $body = 'way["highway"](%s);out tags geom qt;'): array
     {
-        $query = '[out:json][timeout:25][maxsize:33554432];way["highway"]('.$box.');out tags geom qt;';
+        $query = '[out:json][timeout:25][maxsize:33554432];'.sprintf($body, $box);
         $timeout = (int) config('services.overpass.timeout', 25);
         $started = microtime(true);
         foreach ((array) config('services.overpass.endpoints', []) as $url) {

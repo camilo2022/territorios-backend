@@ -27,33 +27,4 @@ trait ApiResponser
 
         return response()->json(['message' => is_string($texto) ? $texto : 'Ocurrió un error.', 'error' => $message], $code);
     }
-
-    /** Convierte una excepción en la respuesta de error correspondiente. */
-    protected function exceptionResponse(\Throwable $e)
-    {
-        if ($e instanceof \Illuminate\Validation\ValidationException || $e instanceof \Illuminate\Http\Exceptions\HttpResponseException) {
-            throw $e;
-        }
-        if ($e instanceof \Illuminate\Database\Eloquent\ModelNotFoundException) {
-            return $this->errorResponse(['message' => 'El registro solicitado no existe.'], 404);
-        }
-        if ($e instanceof \DomainException) { // regla de negocio: el mensaje es para la persona
-            return $this->errorResponse(['message' => $e->getMessage()], 422);
-        }
-
-        return $this->errorResponse(['message' => 'Se ha producido un error inesperado, por favor, inténtelo de nuevo más tarde.', 'error' => $e->getMessage()], 500);
-    }
-
-    protected function paginated($paginator, ?callable $map = null): array
-    {
-        $items = collect($paginator->items());
-
-        return [
-            'data' => $map ? $items->map($map)->values() : $items,
-            'current_page' => $paginator->currentPage(),
-            'last_page' => $paginator->lastPage(),
-            'per_page' => $paginator->perPage(),
-            'total' => $paginator->total(),
-        ];
-    }
 }

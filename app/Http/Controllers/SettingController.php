@@ -2,36 +2,59 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Setting\SettingAllRequest;
+use App\Http\Requests\Setting\SettingUpdateRequest;
 use App\Models\Setting;
+use App\Traits\ApiMessage;
 use App\Traits\ApiResponser;
-use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
+/** Parámetros generales: un objeto {clave: valor} (no es un CRUD, no lleva Resource). */
 class SettingController extends Controller
 {
-    use ApiResponser;
+    use ApiMessage, ApiResponser;
 
-    public function all()
-    {
-        return $this->successResponse(Setting::all_values());
-    }
-
-    public function update(Request $request)
+    public function all(SettingAllRequest $request)
     {
         try {
-            $data = $request->validate([
-                'partial_block_weight' => ['sometimes', 'numeric', 'between:0,1'],
-                'stale_days' => ['sometimes', 'integer', 'between:1,3650'],
-                'warn_recent_days' => ['sometimes', 'integer', 'between:0,365'],
-            ], [], [
-                'partial_block_weight' => 'Valor de una manzana parcial', 'stale_days' => 'Días para considerar "hace tiempo"', 'warn_recent_days' => 'Días para advertir',
-            ]);
-            foreach ($data as $key => $value) {
-                Setting::updateOrCreate(['key' => $key], ['value' => $value]);
-            }
-
-            return $this->successResponse(Setting::all_values());
+            return $this->successResponse(
+                Setting::all_values(),
+                $this->getMessage('Success'),
+                200
+            );
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function update(SettingUpdateRequest $request)
+    {
+        try {
+            DB::transaction(function () use ($request) {
+                foreach ($request->validated() as $key => $value) {
+                    Setting::updateOrCreate(['key' => $key], ['value' => $value]);
+                }
+            });
+
+            return $this->successResponse(
+                Setting::all_values(),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 }

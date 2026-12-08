@@ -28,6 +28,7 @@ class OsmBlockImporter
         $r = $this->compute($zone, $bbox, $opts);
         $feature = fn ($b) => Geo::feature($b['geometry'], [
             'ref' => $b['ref'], 'area_m2' => $b['area_m2'], 'exists' => $b['exists'], 'center' => $b['center'], 'order' => $b['order'],
+            'buildings' => $b['buildings'] ?? null, 'neighborhood' => $zone->name,
         ]);
 
         return [
@@ -56,7 +57,7 @@ class OsmBlockImporter
                     'neighborhood_id' => $zone->id, 'territory_id' => null,
                     'code' => sprintf('%s-%03d', $prefix, ++$next), 'source' => 'osm', 'source_ref' => $b['ref'],
                     'geometry' => $b['geometry'], 'center_lat' => round($b['center'][0], 7), 'center_lng' => round($b['center'][1], 7),
-                    'sort_order' => min(65535, $b['order']),
+                    'sort_order' => min(65535, $b['order']), 'buildings_count' => $b['buildings'] ?? null,
                 ]);
                 $created++;
             }
@@ -100,9 +101,33 @@ class OsmBlockImporter
                 || ($e->center_lat !== null && BlockPolygonizer::contains($b['geometry'], (float) $e->center_lat, (float) $e->center_lng)));
             $blocks[] = $b;
         }
+        if (! empty($opts['buildings'])) { // cuántos edificios de OSM hay dentro de cada cuadra (0 = lote vacío, cancha, etc.)
+            $points = $this->client->buildings($bbox);
+            foreach ($blocks as &$b) {
+                $b['buildings'] = $this->countInside($b['geometry'], $points);
+            }
+            unset($b);
+        }
         $stats = $result['stats'] + ['new' => count(array_filter($blocks, fn ($b) => ! $b['exists'])), 'existing' => count(array_filter($blocks, fn ($b) => $b['exists']))];
 
         return ['blocks' => $blocks, 'rejected' => $result['rejected'], 'stats' => $stats, 'bbox' => $bbox];
+    }
+
+    /** Edificios (puntos [lat, lng]) dentro de la cuadra. */
+    private function countInside(array $geometry, array $points): int
+    {
+        $bb = self::bboxOf($geometry);
+        if (! $bb) {
+            return 0;
+        }
+        $n = 0;
+        foreach ($points as [$lat, $lng]) {
+            if ($lat >= $bb[0] && $lat <= $bb[2] && $lng >= $bb[1] && $lng <= $bb[3] && BlockPolygonizer::contains($geometry, $lat, $lng)) {
+                $n++;
+            }
+        }
+
+        return $n;
     }
 
     public static function ref(float $lat, float $lng): string

@@ -2,64 +2,229 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Block\BlockAllRequest;
+use App\Http\Requests\Block\BlockDeleteRequest;
+use App\Http\Requests\Block\BlockFindRequest;
+use App\Http\Requests\Block\BlockMapRequest;
+use App\Http\Requests\Block\BlockRestoreRequest;
+use App\Http\Requests\Block\BlockStoreRequest;
+use App\Http\Requests\Block\BlockUpdateRequest;
+use App\Http\Resources\Block\BlockCollection;
+use App\Http\Resources\Block\BlockResource;
 use App\Models\Block;
 use App\Models\Territory;
-use App\Rules\GeoJson;
+use App\Services\TerritoryBlocks;
 use App\Services\TerritoryService;
+use App\Support\Congregations;
 use App\Support\Geo;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Traits\ApiMessage;
+use App\Traits\ApiResponser;
+use Illuminate\Support\Facades\DB;
 
-class BlockController extends CrudController
+/** Manzanas de un barrio; opcionalmente dentro de un territorio. */
+class BlockController extends Controller
 {
-    protected string $model = Block::class;
-    protected array $with = ['territory:id,number,name,color', 'neighborhood:id,name,city_id'];
-    protected array $search = ['code', 'neighborhood.name', 'territory.number'];
-    protected array $sortable = ['id', 'code', 'sort_order', 'last_worked_at', 'created_at'];
-    protected array $filters = ['territory_id', 'neighborhood_id'];
+    use ApiMessage, ApiResponser;
 
     public function __construct(private TerritoryService $service)
     {
     }
 
-    protected function labels(): array
+    public function all(BlockAllRequest $request)
     {
-        return ['neighborhood_id' => 'Barrio', 'code' => 'Código', 'geometry' => 'Polígono', 'sort_order' => 'Orden', 'notes' => 'Notas'];
-    }
+        try {
+            $blocks = Block::with(['territory:id,number,name,color', 'neighborhood:id,name,city_id'])
+                ->when($request->filled('territory_id'), fn ($query) => $query->where('territory_id', $request->input('territory_id')))
+                ->when($request->filled('neighborhood_id'), fn ($query) => $query->where('neighborhood_id', $request->input('neighborhood_id')))
+                ->when($request->filled('search'), function ($query) use ($request) {
+                    return $query->search($request->input('search'));
+                })
+                ->when($request->boolean('with_trashed'), function ($query) {
+                    return $query->withTrashed();
+                })
+                ->when($request->filled('column') && $request->filled('dir'), function ($query) use ($request) {
+                    return $query->sort($request->input('column'), $request->input('dir'));
+                });
 
-    /** La manzana se crea o edita en su barrio; el territorio se escoge desde el territorio (1 a 5 manzanas contiguas). */
-    protected function rules(?Model $model): array
-    {
-        $hood = request('neighborhood_id', $model?->neighborhood_id);
+            $blocks = $blocks->paginate($request->integer('per_page', max($blocks->count(), 1)));
 
-        return [
-            'neighborhood_id' => ['required', \App\Support\Scope::exists('neighborhoods')],
-            'code' => ['required', 'string', 'max:30', Rule::unique('blocks', 'code')->where('neighborhood_id', $hood)->ignore($model?->id)],
-            'geometry' => ['nullable', new GeoJson(['Polygon', 'MultiPolygon'])],
-            'sort_order' => ['nullable', 'integer', 'min:0'],
-            'notes' => ['nullable', 'string', 'max:1000'],
-        ];
-    }
+            // Con un territorio filtrado se agrega el estado de cada manzana en su ciclo abierto
+            $territory = $request->filled('territory_id') ? Territory::find($request->input('territory_id')) : null;
+            if ($territory) {
+                $states = $this->service->cycleBlockStates($territory->openCycle()?->id);
+                foreach ($blocks->items() as $block) {
+                    $state = $states[$block->id] ?? 'pending';
+                    $block->setAttribute('cycle_status', $state);
+                    $block->setAttribute('map_status', $this->service->mapStatus($block->last_worked_at, $state));
+                }
+            }
 
-    protected function prepare(array $data, ?Model $model, Request $request): array
-    {
-        if ($model && $model->territory_id && (int) $data['neighborhood_id'] !== $model->neighborhood_id) {
-            throw new \DomainException('La manzana está en un territorio: quítala de allí antes de cambiarla de barrio.');
+            return $this->successResponse(
+                new BlockCollection($blocks),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
-        if (array_key_exists('geometry', $data)) {
-            $data['geometry'] = Geo::normalize($data['geometry']);
-            [$data['center_lat'], $data['center_lng']] = Geo::centroid($data['geometry']) ?? [null, null];
-        }
-        $data['sort_order'] = $data['sort_order'] ?? $model?->sort_order ?? 0;
-
-        return $data;
     }
 
-    protected function saved(Model $model, array $data, Request $request): void
+    public function find(BlockFindRequest $request, $id)
     {
-        if ($model->territory_id) {
-            \App\Services\TerritoryBlocks::refreshGeometry($model->territory);
+        try {
+            $block = Block::with(['territory:id,number,name,color', 'neighborhood:id,name,city_id'])->withTrashed()->findOrFail($id);
+
+            return $this->successResponse(
+                new BlockResource($block),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function store(BlockStoreRequest $request)
+    {
+        try {
+            $block = DB::transaction(function () use ($request) {
+                $block = new Block();
+                $block->neighborhood_id = $request->input('neighborhood_id');
+                $block->code = $request->input('code');
+                $block->notes = $request->input('notes');
+                if ($request->has('geometry')) {
+                    $block->geometry = Geo::normalize($request->input('geometry'));
+                    [$block->center_lat, $block->center_lng] = Geo::centroid($block->geometry) ?? [null, null];
+                }
+                $block->sort_order = $request->input('sort_order') ?? $block->sort_order ?? 0;
+                $block->save();
+
+                if ($block->territory_id) {
+                    TerritoryBlocks::refreshGeometry($block->territory);
+                }
+
+                return $block;
+            });
+
+            $block->load(['territory:id,number,name,color', 'neighborhood:id,name,city_id']);
+
+            return $this->successResponse(
+                new BlockResource($block),
+                $this->getMessage('Success'),
+                201
+            );
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function update(BlockUpdateRequest $request, $id)
+    {
+        try {
+            $block = DB::transaction(function () use ($request, $id) {
+                $block = Block::findOrFail($id);
+                $block->neighborhood_id = $request->input('neighborhood_id');
+                $block->code = $request->input('code');
+                $block->notes = $request->input('notes');
+                if ($request->has('geometry')) {
+                    $block->geometry = Geo::normalize($request->input('geometry'));
+                    [$block->center_lat, $block->center_lng] = Geo::centroid($block->geometry) ?? [null, null];
+                }
+                $block->sort_order = $request->input('sort_order') ?? $block->sort_order ?? 0;
+                $block->save();
+
+                if ($block->territory_id) {
+                    TerritoryBlocks::refreshGeometry($block->territory);
+                }
+
+                return $block;
+            });
+
+            $block->load(['territory:id,number,name,color', 'neighborhood:id,name,city_id']);
+
+            return $this->successResponse(
+                new BlockResource($block),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function delete(BlockDeleteRequest $request, $id)
+    {
+        try {
+            $block = Block::findOrFail($id);
+            $block->delete();
+
+            $block->load(['territory:id,number,name,color', 'neighborhood:id,name,city_id']);
+
+            return $this->successResponse(
+                new BlockResource($block),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function restore(BlockRestoreRequest $request, $id)
+    {
+        try {
+            $block = Block::withTrashed()->findOrFail($id);
+            $block->restore();
+
+            $block->load(['territory:id,number,name,color', 'neighborhood:id,name,city_id']);
+
+            return $this->successResponse(
+                new BlockResource($block),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
@@ -68,11 +233,11 @@ class BlockController extends CrudController
      * en ningún territorio) y los datos de su territorio. Filtros: congregation_id (manzanas de esa congregación;
      * un usuario con congregación siempre ve la suya), neighborhood_id, territory_id y bbox=S,W,N,E (por el centro).
      */
-    public function map(Request $request)
+    public function map(BlockMapRequest $request)
     {
         try {
             $bbox = Geo::bbox($request->query('bbox'));
-            $congregation = \App\Support\Congregations::resolve($request->query('congregation_id'));
+            $congregation = Congregations::resolve($request->query('congregation_id'));
             $blocks = Block::query()->with('territory:id,number,name,color')->whereNotNull('geometry')
                 ->when($congregation, fn ($q) => $q->where('blocks.congregation_id', $congregation))
                 ->when($request->filled('neighborhood_id'), fn ($q) => $q->where('neighborhood_id', (int) $request->query('neighborhood_id')))
@@ -92,35 +257,17 @@ class BlockController extends CrudController
                 'assigned' => (bool) $b->territory_id, 'center' => [$b->center_lat, $b->center_lng],
             ]))->filter()->values();
 
-            return $this->successResponse(['type' => 'FeatureCollection', 'features' => $features]);
+            return $this->successResponse(['type' => 'FeatureCollection', 'features' => $features], $this->getMessage('Success'), 200);
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
-    }
-
-    protected function presentMany($rows)
-    {
-        // Con un territorio filtrado se agrega el estado de cada manzana en su ciclo abierto
-        $territory = request()->filled('territory_id') ? Territory::find(request('territory_id')) : null;
-        $states = $territory ? $this->service->cycleBlockStates($territory->openCycle()?->id) : [];
-
-        return $rows->map(function (Block $b) use ($territory, $states) {
-            if ($territory) {
-                $state = $states[$b->id] ?? 'pending';
-                $b->setAttribute('cycle_status', $state);
-                $b->setAttribute('map_status', $this->service->mapStatus($b->last_worked_at, $state));
-            }
-
-            return $this->present($b);
-        })->values();
-    }
-
-    protected function present(Model $model): mixed
-    {
-        if (! request()->boolean('with_geometry')) {
-            $model->makeHidden('geometry');
-        }
-
-        return $model;
     }
 }

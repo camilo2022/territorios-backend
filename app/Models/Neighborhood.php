@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Models\Concerns\AssignedToCongregation;
+use App\Traits\SortableByRelation;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
@@ -14,7 +16,7 @@ use OwenIt\Auditing\Contracts\Auditable;
 /** Barrio de una ciudad, con su catálogo de manzanas. Se asigna a una (sola) congregación. */
 class Neighborhood extends Model implements Auditable
 {
-    use AssignedToCongregation, Auditing, SoftDeletes;
+    use AssignedToCongregation, Auditing, SoftDeletes, SortableByRelation;
 
     public string $assignedColumn = 'id';
 
@@ -27,6 +29,11 @@ class Neighborhood extends Model implements Auditable
     public function city(): BelongsTo
     {
         return $this->belongsTo(City::class);
+    }
+
+    public function territories(): HasMany
+    {
+        return $this->hasMany(Territory::class);
     }
 
     public function blocks(): HasMany
@@ -43,5 +50,31 @@ class Neighborhood extends Model implements Auditable
     public function congregation(): ?Congregation
     {
         return $this->congregations()->first();
+    }
+
+    public function scopeSearch(Builder $query, ?string $search = null): Builder
+    {
+        $search = trim((string) $search);
+        if ($search === '') return $query;
+
+        $like = '%' . str_replace(['%', '_'], ['\%', '\_'], preg_replace('/\s+/', ' ', $search)) . '%';
+
+        return $query->where(function (Builder $q) use ($like) {
+            $q->where(function (Builder $sq) use ($like) {
+                $sq->orWhere('name', 'LIKE', $like);
+                $sq->orWhereHas('city', fn (Builder $r) => $r->where(fn (Builder $w) => $w->orWhere('name', 'LIKE', $like)));
+            });
+        });
+    }
+
+    public static function sortable_columns(): array
+    {
+        return [
+            'id' => 'id',
+            'name' => 'name',
+            'created_at' => 'created_at',
+            'updated_at' => 'updated_at',
+            'deleted_at' => 'deleted_at',
+        ];
     }
 }

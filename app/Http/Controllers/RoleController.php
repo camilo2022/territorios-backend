@@ -2,44 +2,133 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Role\RoleAllRequest;
+use App\Http\Requests\Role\RoleFindRequest;
+use App\Http\Requests\Role\RoleStoreRequest;
+use App\Http\Requests\Role\RoleUpdateRequest;
+use App\Http\Resources\Role\RoleCollection;
+use App\Http\Resources\Role\RoleResource;
+use App\Models\Permission;
 use App\Models\Role;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Traits\ApiMessage;
+use App\Traits\ApiResponser;
+use Illuminate\Support\Facades\DB;
 
-class RoleController extends CrudController
+class RoleController extends Controller
 {
-    protected string $model = Role::class;
-    protected array $with = ['permissions:id,name,title'];
-    protected array $search = ['name', 'title', 'description'];
-    protected array $sortable = ['id', 'name', 'title', 'created_at'];
+    use ApiMessage, ApiResponser;
 
-    protected function labels(): array
+    public function all(RoleAllRequest $request)
     {
-        return ['name' => 'Nombre', 'title' => 'Título', 'description' => 'Descripción', 'permission_ids' => 'Permisos'];
-    }
+        try {
+            $roles = Role::with(['permissions:id,name,title'])->when($request->filled('search'), function ($query) use ($request) {
+                return $query->search($request->input('search'));
+            })
+                ->when($request->filled('column') && $request->filled('dir'), function ($query) use ($request) {
+                    return $query->sort($request->input('column'), $request->input('dir'));
+                });
 
-    protected function rules(?Model $model): array
-    {
-        return [
-            'name' => ['required', 'string', 'alpha_dash:ascii', 'max:60', Rule::unique('roles', 'name')->where('guard_name', 'api')->ignore($model?->id)],
-            'title' => ['required', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:255'],
-            'permission_ids' => ['nullable', 'array'],
-            'permission_ids.*' => ['integer', 'exists:permissions,id'],
-        ];
-    }
+            $roles = $roles->paginate($request->integer('per_page', max($roles->count(), 1)));
 
-    protected function saved(Model $model, array $data, Request $request): void
-    {
-        if (array_key_exists('permission_ids', $data)) {
-            $model->syncPermissions(\App\Models\Permission::whereIn('id', $data['permission_ids'] ?? [])->get());
+            return $this->successResponse(
+                new RoleCollection($roles),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
-    // Los roles no se eliminan (los usuarios dependen de ellos); se editan sus permisos
-    public function delete(Request $request, $id)
+    public function find(RoleFindRequest $request, $id)
     {
-        return $this->errorResponse(['message' => 'Los roles no se eliminan. Quítale los permisos si ya no se usa.'], 405);
+        try {
+            $role = Role::with(['permissions:id,name,title'])->findOrFail($id);
+
+            return $this->successResponse(
+                new RoleResource($role),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function store(RoleStoreRequest $request)
+    {
+        try {
+            $role = DB::transaction(function () use ($request) {
+                $role = new Role();
+                $role->name = $request->input('name');
+                $role->title = $request->input('title');
+                $role->description = $request->input('description');
+                $role->save();
+
+                if ($request->has('permission_ids')) {
+                    $role->syncPermissions(Permission::whereIn('id', $request->input('permission_ids') ?? [])->get());
+                }
+
+                return $role;
+            });
+
+            return $this->successResponse(
+                new RoleResource($role->load(['permissions:id,name,title'])),
+                $this->getMessage('Success'),
+                201
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function update(RoleUpdateRequest $request, $id)
+    {
+        try {
+            $role = Role::findOrFail($id);
+
+            DB::transaction(function () use ($request, $role) {
+                $role->name = $request->input('name');
+                $role->title = $request->input('title');
+                $role->description = $request->input('description');
+                $role->save();
+
+                if ($request->has('permission_ids')) {
+                    $role->syncPermissions(Permission::whereIn('id', $request->input('permission_ids') ?? [])->get());
+                }
+            });
+
+            return $this->successResponse(
+                new RoleResource($role->load(['permissions:id,name,title'])),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 }

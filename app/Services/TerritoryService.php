@@ -162,7 +162,7 @@ class TerritoryService
                 $items = collect($d['blocks'] ?? [])->unique('block_id')->map(fn ($b) => [
                     'block_id' => (int) $b['block_id'], 'status' => $b['status'], 'note' => $b['note'] ?? null,
                 ])->values()->all();
-                if (! count($items)) {
+                if (! count($items) && empty($d['not_preached'])) {
                     throw new \DomainException('Marca al menos una manzana trabajada o indica que el territorio se completó.');
                 }
                 foreach ($items as $i) {
@@ -178,7 +178,7 @@ class TerritoryService
                 'client_uuid' => $d['client_uuid'] ?? null,
                 'outing_id' => $outing?->id,
                 'territory_id' => $territory->id,
-                'captain_id' => $outing?->captain_id ?? $user->id,
+                'captain_id' => $outing?->captain_id ?? $user->person_id,
                 'cycle_id' => $cycle->id,
                 'performed_on' => $performed,
                 'completed' => $completed,

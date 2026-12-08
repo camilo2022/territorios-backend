@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Block;
 use App\Models\Notification;
+use App\Models\NotificationType;
 use App\Models\Outing;
 use App\Models\Territory;
 use App\Models\User;
@@ -24,11 +25,12 @@ class CongregationsTest extends TestCase
         Sanctum::actingAs($this->member('admin'));
         $city = $this->city();
 
-        $this->postJson('/api/congregations/store', ['name' => 'Nueva', 'city_id' => 999999])->assertStatus(422)->assertJsonValidationErrors('city_id');
-        $id = $this->postJson('/api/congregations/store', ['name' => 'Nueva', 'city_id' => $city->id])->assertCreated()
-            ->assertJsonPath('data.city.department.name', 'Norte de Santander')->assertJsonPath('data.city.department.country.name', 'Colombia')->json('data.id');
-        $this->assertDatabaseHas('notifications', ['type' => 'congregation_created', 'congregation_id' => $id]);
-        $this->postJson('/api/congregations/store', ['name' => 'Nueva', 'city_id' => $city->id])->assertStatus(422)->assertJsonValidationErrors('name');
+        $this->postJson('/api/congregations/store', ['name' => 'Nueva', 'code' => 'NUE', 'city_id' => 999999])->assertStatus(422)->assertJsonValidationErrors('city_id');
+        $id = $this->postJson('/api/congregations/store', ['name' => 'Nueva', 'code' => 'NUE', 'city_id' => $city->id])->assertCreated()
+            ->assertJsonPath('data.congregation.city.department.name', 'Norte de Santander')->assertJsonPath('data.congregation.city.department.country.name', 'Colombia')->json('data.congregation.id');
+        $this->assertDatabaseHas('notifications', ['notification_type_id' => NotificationType::where('key', 'congregation_created')->value('id'), 'congregation_id' => $id]);
+        $this->postJson('/api/congregations/store', ['name' => 'Nueva', 'code' => 'OTR', 'city_id' => $city->id])->assertStatus(422)->assertJsonValidationErrors('name');
+        $this->postJson('/api/congregations/store', ['name' => 'Otra', 'code' => 'NUE', 'city_id' => $city->id])->assertStatus(422)->assertJsonValidationErrors('code');
     }
 
     public function test_a_neighborhood_is_split_by_blocks_between_congregations(): void
@@ -41,7 +43,7 @@ class CongregationsTest extends TestCase
 
         // Metrópolis: solo una parte; Norte: el resto
         $this->postJson("/api/congregations/assign_neighborhood/{$metro->id}", ['neighborhood_id' => $hood->id, 'mode' => 'partial', 'block_ids' => array_slice($ids, 0, 3)])
-            ->assertOk()->assertJsonPath('data.neighborhoods.0.blocks_count', 3)->assertJsonPath('data.neighborhoods.0.partial', true);
+            ->assertOk()->assertJsonPath('data.congregation.neighborhoods.0.blocks_count', 3)->assertJsonPath('data.congregation.neighborhoods.0.partial', true);
         // "Todo el barrio" ya no se puede: parte es de Metrópolis
         $this->postJson("/api/congregations/assign_neighborhood/{$norte->id}", ['neighborhood_id' => $hood->id, 'mode' => 'all'])
             ->assertStatus(422)->assertJsonPath('errors.block_ids.0', fn ($m) => str_contains($m, 'Metrópolis'));
@@ -56,7 +58,7 @@ class CongregationsTest extends TestCase
 
         // Cada una solo ve su parte del barrio
         Sanctum::actingAs($this->member('territory_manager', $norte));
-        $this->getJson('/api/blocks/all?neighborhood_id='.$hood->id)->assertJsonPath('data.total', 3);
+        $this->getJson('/api/blocks/all?neighborhood_id='.$hood->id)->assertJsonPath('data.meta.pagination.total', 3);
         $this->getJson("/api/neighborhoods/map/{$hood->id}")->assertOk()->assertJsonCount(3, 'data.blocks.features');
     }
 
@@ -81,19 +83,20 @@ class CongregationsTest extends TestCase
         $manager = $this->member('admin', $a);
         Sanctum::actingAs($manager);
 
-        $payload = ['name' => 'Nuevo', 'username' => 'nuevo', 'password' => 'secret123'];
+        $person = \App\Models\Person::withoutGlobalScopes()->create(['congregation_id' => $a->id, 'first_name' => 'Nuevo', 'last_name' => 'Usuario']);
+        $payload = ['person_id' => $person->id, 'username' => 'nuevo', 'password' => 'secret123'];
         $this->postJson('/api/users/store', $payload)->assertStatus(422)->assertJsonValidationErrors('congregation_ids');
         $this->postJson('/api/users/store', $payload + ['congregation_ids' => [$b->id]])->assertStatus(422)->assertJsonValidationErrors('congregation_ids.0');
         $this->postJson('/api/users/store', $payload + ['congregation_ids' => [999]])->assertStatus(422);
-        $id = $this->postJson('/api/users/store', $payload + ['congregation_ids' => [$a->id]])->assertCreated()->assertJsonPath('data.congregations.0.name', 'A')->json('data.id');
+        $id = $this->postJson('/api/users/store', $payload + ['congregation_ids' => [$a->id]])->assertCreated()->assertJsonPath('data.user.congregations.0.name', 'A')->json('data.user.id');
 
         $this->member('captain', $b); // de otra congregación: no se ve
-        $this->getJson('/api/users/all')->assertJsonPath('data.total', 2);
+        $this->getJson('/api/users/all')->assertJsonPath('data.meta.pagination.total', 2);
         $this->assertSame([$a->id], User::find($id)->congregations->pluck('id')->all());
 
         // Un administrador global sí puede asociar varias (o ninguna = global)
         Sanctum::actingAs($this->member('admin'));
-        $this->putJson("/api/users/update/{$id}", ['name' => 'Nuevo', 'username' => 'nuevo', 'congregation_ids' => [$a->id, $b->id]])->assertOk()->assertJsonCount(2, 'data.congregations');
+        $this->putJson("/api/users/update/{$id}", ['person_id' => $person->id, 'username' => 'nuevo', 'congregation_ids' => [$a->id, $b->id]])->assertOk()->assertJsonCount(2, 'data.user.congregations');
     }
 
     public function test_outing_requires_territory_and_captain_of_the_same_congregation_and_notifies(): void
@@ -111,23 +114,23 @@ class CongregationsTest extends TestCase
         Sanctum::actingAs($coordinator);
         $when = now()->next('Saturday')->setTime(9, 0)->toDateTimeString();
 
-        $this->postJson('/api/outings/store', ['scheduled_at' => $when, 'territory_id' => $foreignT->id, 'captain_id' => $captain->id])->assertStatus(422)->assertJsonValidationErrors('territory_id');
-        $this->postJson('/api/outings/store', ['scheduled_at' => $when, 'territory_id' => $t->id, 'captain_id' => $outsider->id])->assertStatus(422)->assertJsonValidationErrors('captain_id');
-        $id = $this->postJson('/api/outings/store', ['scheduled_at' => $when, 'territory_id' => $t->id, 'captain_id' => $captain->id])->assertCreated()->json('data.id');
+        $this->postJson('/api/outings/store', ['scheduled_at' => $when, 'territory_id' => $foreignT->id, 'captain_id' => $captain->person_id])->assertStatus(422)->assertJsonValidationErrors('territory_id');
+        $this->postJson('/api/outings/store', ['scheduled_at' => $when, 'territory_id' => $t->id, 'captain_id' => $outsider->person_id])->assertStatus(422)->assertJsonValidationErrors('captain_id');
+        $id = $this->postJson('/api/outings/store', ['scheduled_at' => $when, 'territory_id' => $t->id, 'captain_id' => $captain->person_id])->assertCreated()->json('data.outing.id');
 
-        $this->getJson('/api/notifications/all')->assertOk()->assertJsonPath('data.data.0.type', 'outing_created')
-            ->assertJsonPath('data.data.0.subject_type', 'outing')->assertJsonPath('data.data.0.subject_id', $id);
+        $this->getJson('/api/notifications/all')->assertOk()->assertJsonPath('data.notifications.0.type', 'outing_created')
+            ->assertJsonPath('data.notifications.0.model_type', 'outing')->assertJsonPath('data.notifications.0.model_id', $id)->assertJsonPath('data.notifications.0.read_at', null);
 
         // El capitán registra: notificación "territorio trabajado"
         Sanctum::actingAs($captain);
         $this->postJson("/api/outings/record/{$id}", ['performed_on' => now()->toDateString(), 'completed' => true])->assertCreated();
-        $n = Notification::where('type', 'territory_worked')->first();
+        $n = Notification::where('notification_type_id', NotificationType::where('key', 'territory_worked')->value('id'))->first();
         $this->assertStringContainsString('registró T-1 · completo · 2 manzanas', $n->message);
         $this->assertSame($c->id, $n->congregation_id);
 
         // La otra congregación no ve estas notificaciones
         Sanctum::actingAs($outsider);
-        $this->getJson('/api/notifications/all')->assertJsonPath('data.total', 0);
+        $this->getJson('/api/notifications/all')->assertJsonPath('data.meta.pagination.total', 0);
     }
 
     public function test_dynamic_report_of_a_territory_history(): void

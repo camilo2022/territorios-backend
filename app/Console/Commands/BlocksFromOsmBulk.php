@@ -51,7 +51,7 @@ class BlocksFromOsmBulk extends Command
                 (float) $zone->center_lat + $radius, (float) $zone->center_lng + $radius,
             ];
             try {
-                $r = $importer->import($zone, $zone->geometry ? null : $bbox, null, ['prefix' => 'MZ']);
+                $r = $importer->import($zone, $zone->geometry ? null : $bbox, null, ['prefix' => 'MZ', 'buildings' => true]);
                 $state[$zone->id] = ['ok' => $r['created']];
                 $made += $r['created'];
                 $this->line("[{$zone->city?->name}] {$zone->name}: {$r['created']} manzanas");

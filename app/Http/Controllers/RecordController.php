@@ -2,95 +2,106 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Record\RecordAllRequest;
+use App\Http\Requests\Record\RecordFindRequest;
+use App\Http\Requests\Record\RecordStoreRequest;
+use App\Http\Resources\Record\RecordCollection;
+use App\Http\Resources\Record\RecordResource;
 use App\Models\PreachingRecord;
 use App\Services\TerritoryService;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
+use App\Traits\ApiMessage;
+use App\Traits\ApiResponser;
 
 /** Historial de registros de predicación (también permite registrar una salida que no estaba programada). */
-class RecordController extends CrudController
+class RecordController extends Controller
 {
-    protected string $model = PreachingRecord::class;
-    protected array $with = ['territory:id,number,name,color', 'captain:id,name', 'blocks.block:id,code'];
-    protected array $search = ['observations', 'territory.number', 'territory.name', 'captain.name'];
-    protected array $sortable = ['id', 'performed_on', 'created_at'];
-    protected array $filters = ['territory_id', 'captain_id', 'completed'];
+    use ApiMessage, ApiResponser;
 
     public function __construct(private TerritoryService $service)
     {
     }
 
-    protected function labels(): array
-    {
-        return [
-            'territory_id' => 'Territorio', 'outing_id' => 'Salida', 'performed_on' => 'Fecha', 'completed' => 'Completado',
-            'blocks' => 'Manzanas', 'blocks.*.block_id' => 'Manzana', 'blocks.*.status' => 'Estado de la manzana',
-            'participants' => 'Participantes', 'duration_minutes' => 'Duración', 'observations' => 'Observaciones',
-        ];
-    }
-
-    public function labelsPublic(): array
-    {
-        return $this->labels();
-    }
-
-    /** Reglas compartidas con POST /outings/record/{id}. */
-    public static function recordRules(bool $withTerritory): array
-    {
-        return [
-            'client_uuid' => ['nullable', 'uuid'],
-            'outing_id' => ['nullable', 'exists:outings,id'],
-            'territory_id' => [$withTerritory ? 'required_without:outing_id' : 'nullable', \App\Support\Scope::exists('territories')],
-            'performed_on' => ['required', 'date', 'before_or_equal:today'],
-            'completed' => ['required', 'boolean'],
-            'blocks' => ['nullable', 'array'],
-            'blocks.*.block_id' => ['required', 'integer', \App\Support\Scope::exists('blocks')],
-            'blocks.*.status' => ['required', 'in:complete,partial'],
-            'blocks.*.note' => ['nullable', 'string', 'max:255'],
-            'participants' => ['nullable', 'integer', 'min:1', 'max:500'],
-            'duration_minutes' => ['nullable', 'integer', 'min:1', 'max:1440'],
-            'observations' => ['nullable', 'string', 'max:2000'],
-        ];
-    }
-
-    protected function rules(?Model $model): array
-    {
-        return self::recordRules(true);
-    }
-
-    protected function query(Request $request): Builder
-    {
-        return parent::query($request)
-            ->when($request->filled('from'), fn ($q) => $q->whereDate('performed_on', '>=', $request->input('from')))
-            ->when($request->filled('to'), fn ($q) => $q->whereDate('performed_on', '<=', $request->input('to')));
-    }
-
-    public function store(Request $request)
+    public function all(RecordAllRequest $request)
     {
         try {
-            $data = $this->validated($request, null);
-            $record = $this->service->record($data, $request->user());
+            $records = PreachingRecord::with(['territory:id,number,name,color', 'captain:id,first_name,middle_name,last_name,second_last_name', 'blocks.block:id,code'])
+                ->when($request->filled('territory_id'), fn ($query) => $query->where('territory_id', $request->input('territory_id')))
+                ->when($request->filled('captain_id'), fn ($query) => $query->where('captain_id', $request->input('captain_id')))
+                ->when($request->filled('completed'), fn ($query) => $query->where('completed', $request->input('completed')))
+                ->when($request->filled('from'), fn ($query) => $query->whereDate('performed_on', '>=', $request->input('from')))
+                ->when($request->filled('to'), fn ($query) => $query->whereDate('performed_on', '<=', $request->input('to')))
+                ->when($request->filled('search'), function ($query) use ($request) {
+                    return $query->search($request->input('search'));
+                })
+                ->when($request->boolean('with_trashed'), function ($query) {
+                    return $query->withTrashed();
+                })
+                ->when($request->filled('column') && $request->filled('dir'), function ($query) use ($request) {
+                    return $query->sort($request->input('column'), $request->input('dir'));
+                });
 
-            return $this->successResponse($this->present($record->fresh($this->with)), 'Registro guardado.', 201);
+            $records = $records->paginate($request->integer('per_page', max($records->count(), 1)));
+
+            return $this->successResponse(
+                new RecordCollection($records),
+                $this->getMessage('Success'),
+                200
+            );
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
-    // Un registro ya afectó el avance y el ciclo: no se edita ni se borra desde la app
-    public function update(Request $request, $id)
+    public function find(RecordFindRequest $request, $id)
     {
-        return $this->errorResponse(['message' => 'Un registro de predicación no se edita.'], 405);
+        try {
+            $record = PreachingRecord::with(['territory:id,number,name,color', 'captain:id,first_name,middle_name,last_name,second_last_name', 'blocks.block:id,code'])->withTrashed()->findOrFail($id);
+
+            return $this->successResponse(
+                new RecordResource($record),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    public function delete(Request $request, $id)
+    // Un registro ya afectó el avance y el ciclo: no se edita ni se borra desde la app (solo all, find y store)
+    public function store(RecordStoreRequest $request)
     {
-        return $this->errorResponse(['message' => 'Un registro de predicación no se elimina.'], 405);
-    }
+        try {
+            $record = $this->service->record($request->validated(), $request->user());
 
-    public function restore(Request $request, $id)
-    {
-        return $this->errorResponse(['message' => 'No aplica.'], 405);
+            $record->load(['territory:id,number,name,color', 'captain:id,first_name,middle_name,last_name,second_last_name', 'blocks.block:id,code']);
+
+            return $this->successResponse(
+                new RecordResource($record),
+                'Registro guardado.',
+                201
+            );
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 }

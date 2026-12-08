@@ -2,62 +2,261 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\Territory\StoreTerritoryRequest;
+use App\Http\Requests\Territory\TerritoryAllRequest;
 use App\Http\Requests\Territory\TerritoryBlocksRequest;
-use App\Http\Requests\Territory\UpdateTerritoryRequest;
-
-use App\Models\PreachingRecord;
-use App\Models\Territory;
-use App\Models\Block;
+use App\Http\Requests\Territory\TerritoryDeleteRequest;
+use App\Http\Requests\Territory\TerritoryFindRequest;
+use App\Http\Requests\Territory\TerritoryHistoryRequest;
+use App\Http\Requests\Territory\TerritoryImportRequest;
+use App\Http\Requests\Territory\TerritoryMapOneRequest;
+use App\Http\Requests\Territory\TerritoryMapRequest;
+use App\Http\Requests\Territory\TerritoryRestoreRequest;
+use App\Http\Requests\Territory\TerritoryStoreRequest;
+use App\Http\Requests\Territory\TerritoryUpdateRequest;
+use App\Http\Resources\Territory\TerritoryCollection;
+use App\Http\Resources\Territory\TerritoryResource;
 use App\Models\Neighborhood;
 use App\Models\Outing;
-use App\Services\NotificationService;
-use App\Support\Congregations;
+use App\Models\PreachingRecord;
+use App\Models\Territory;
 use App\Services\GeoImportService;
+use App\Services\NotificationService;
 use App\Services\TerritoryBlocks;
 use App\Services\TerritoryService;
+use App\Support\Congregations;
 use App\Support\Geo;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Traits\ApiMessage;
+use App\Traits\ApiResponser;
+use Illuminate\Support\Facades\DB;
 
-class TerritoryController extends CrudController
+class TerritoryController extends Controller
 {
-    protected string $model = Territory::class;
-    protected array $with = ['neighborhood:id,name,city_id', 'congregation:id,name'];
-    protected array $search = ['number', 'name', 'neighborhood.name'];
-    protected array $sortable = ['id', 'number', 'name', 'last_worked_at', 'status', 'created_at'];
-    protected array $filters = ['congregation_id', 'neighborhood_id', 'status'];
-    protected array $requests = ['store' => StoreTerritoryRequest::class, 'update' => UpdateTerritoryRequest::class];
+    use ApiMessage, ApiResponser;
 
     public function __construct(private TerritoryService $service)
     {
     }
 
-    protected function labels(): array
+    public function all(TerritoryAllRequest $request)
     {
-        return ['number' => 'Número', 'name' => 'Nombre', 'color' => 'Color', 'congregation_id' => 'Congregación', 'notes' => 'Notas', 'block_ids' => 'Manzanas'];
+        try {
+            $territories = Territory::with(['neighborhood:id,name,city_id', 'congregation:id,name'])
+                ->when($request->filled('congregation_id'), fn ($query) => $query->where('congregation_id', $request->input('congregation_id')))
+                ->when($request->filled('neighborhood_id'), fn ($query) => $query->where('neighborhood_id', $request->input('neighborhood_id')))
+                ->when($request->filled('status'), fn ($query) => $query->where('status', $request->input('status')))
+                ->when($request->filled('search'), function ($query) use ($request) {
+                    return $query->search($request->input('search'));
+                })
+                ->when($request->boolean('with_trashed'), function ($query) {
+                    return $query->withTrashed();
+                })
+                ->when($request->filled('column') && $request->filled('dir'), function ($query) use ($request) {
+                    return $query->sort($request->input('column'), $request->input('dir'));
+                });
+
+            $territories = $territories->paginate($request->integer('per_page', max($territories->count(), 1)));
+
+            // Avance de cada territorio (ciclo abierto)
+            $stats = $this->service->statsFor(collect($territories->items()));
+            foreach ($territories->items() as $territory) {
+                foreach ($stats[$territory->id] as $key => $value) {
+                    $territory->setAttribute($key, $value);
+                }
+                $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats[$territory->id]['partial_blocks'] ? 'partial' : null));
+            }
+
+            return $this->successResponse(
+                new TerritoryCollection($territories),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    protected function prepare(array $data, ?Model $model, Request $request): array
+    public function find(TerritoryFindRequest $request, $id)
     {
-        unset($data['congregation_id']);
-        if (! $model) {
-            $data['congregation_id'] = Congregations::resolve($request->input('congregation_id'));
-        }
-        $data['color'] = $data['color'] ?? $model?->color ?? '#1857b6';
+        try {
+            $territory = Territory::with(['neighborhood:id,name,city_id', 'congregation:id,name'])->withTrashed()->findOrFail($id);
+            $stats = $this->service->statsFor(collect([$territory]))[$territory->id];
+            foreach ($stats as $key => $value) {
+                $territory->setAttribute($key, $value);
+            }
+            $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats['partial_blocks'] ? 'partial' : null));
 
-        return $data;
+            $last = PreachingRecord::with('captain:id,first_name,middle_name,last_name,second_last_name')->where('territory_id', $id)->latest('performed_on')->latest('id')->first();
+            $territory->setAttribute('last_record', $last ? ['id' => $last->id, 'performed_on' => $last->performed_on->toDateString(), 'completed' => $last->completed, 'captain' => $last->captain?->full_name] : null);
+            $territory->setRelation('blocks', $territory->blocks()->get(['id', 'code', 'neighborhood_id', 'last_worked_at']));
+            $territory->setAttribute('next_outing', Outing::with('captain:id,first_name,middle_name,last_name,second_last_name')->where('territory_id', $territory->id)->where('status', 'scheduled')->where('scheduled_at', '>=', now()->startOfDay())->orderBy('scheduled_at')->first(['id', 'scheduled_at', 'captain_id']));
+
+            return $this->successResponse(
+                new TerritoryResource($territory),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    protected function saved(Model $model, array $data, Request $request): void
+    public function store(TerritoryStoreRequest $request)
     {
-        if (array_key_exists('block_ids', $data) && $data['block_ids'] !== null) {
-            TerritoryBlocks::sync($model, $data['block_ids']);
+        try {
+            $territory = DB::transaction(function () use ($request) {
+                $territory = new Territory();
+                $territory->congregation_id = Congregations::resolve($request->input('congregation_id'));
+                $territory->number = $request->input('number');
+                $territory->name = $request->input('name');
+                $territory->color = $request->input('color') ?? $territory->color ?? '#1857b6';
+                $territory->notes = $request->input('notes');
+                $territory->save();
+
+                if ($request->input('block_ids') !== null) {
+                    TerritoryBlocks::sync($territory, $request->input('block_ids'));
+                }
+                if ($territory->wasRecentlyCreated) {
+                    app(NotificationService::class)->territoryCreated($territory->load('neighborhood'), count($request->input('block_ids', [])), $request->user());
+                }
+
+                return $territory;
+            });
+
+            $territory->load(['neighborhood:id,name,city_id', 'congregation:id,name']);
+            $stats = $this->service->statsFor(collect([$territory]))[$territory->id];
+            foreach ($stats as $key => $value) {
+                $territory->setAttribute($key, $value);
+            }
+            $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats['partial_blocks'] ? 'partial' : null));
+
+            return $this->successResponse(
+                new TerritoryResource($territory),
+                $this->getMessage('Success'),
+                201
+            );
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
-        if ($model->wasRecentlyCreated) {
-            app(NotificationService::class)->territoryCreated($model->load('neighborhood'), count($data['block_ids'] ?? []), $request->user());
+    }
+
+    public function update(TerritoryUpdateRequest $request, $id)
+    {
+        try {
+            $territory = DB::transaction(function () use ($request, $id) {
+                $territory = Territory::findOrFail($id);
+                $territory->number = $request->input('number');
+                $territory->name = $request->input('name');
+                $territory->color = $request->input('color') ?? $territory->color ?? '#1857b6';
+                $territory->notes = $request->input('notes');
+                $territory->save();
+
+                if ($request->input('block_ids') !== null) {
+                    TerritoryBlocks::sync($territory, $request->input('block_ids'));
+                }
+
+                return $territory;
+            });
+
+            $territory->load(['neighborhood:id,name,city_id', 'congregation:id,name']);
+            $stats = $this->service->statsFor(collect([$territory]))[$territory->id];
+            foreach ($stats as $key => $value) {
+                $territory->setAttribute($key, $value);
+            }
+            $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats['partial_blocks'] ? 'partial' : null));
+
+            return $this->successResponse(
+                new TerritoryResource($territory),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function delete(TerritoryDeleteRequest $request, $id)
+    {
+        try {
+            $territory = Territory::findOrFail($id);
+            $territory->delete();
+
+            $territory->load(['neighborhood:id,name,city_id', 'congregation:id,name']);
+            $stats = $this->service->statsFor(collect([$territory]))[$territory->id];
+            foreach ($stats as $key => $value) {
+                $territory->setAttribute($key, $value);
+            }
+            $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats['partial_blocks'] ? 'partial' : null));
+
+            return $this->successResponse(
+                new TerritoryResource($territory),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function restore(TerritoryRestoreRequest $request, $id)
+    {
+        try {
+            $territory = Territory::withTrashed()->findOrFail($id);
+            $territory->restore();
+
+            $territory->load(['neighborhood:id,name,city_id', 'congregation:id,name']);
+            $stats = $this->service->statsFor(collect([$territory]))[$territory->id];
+            foreach ($stats as $key => $value) {
+                $territory->setAttribute($key, $value);
+            }
+            $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats['partial_blocks'] ? 'partial' : null));
+
+            return $this->successResponse(
+                new TerritoryResource($territory),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
@@ -65,63 +264,40 @@ class TerritoryController extends CrudController
     public function blocks(TerritoryBlocksRequest $request, $id)
     {
         try {
-            $data = $request->validated();
-            $territory = \Illuminate\Support\Facades\DB::transaction(function () use ($id, $data) {
+            $territory = DB::transaction(function () use ($request, $id) {
                 $territory = Territory::findOrFail($id);
-                TerritoryBlocks::sync($territory, $data['block_ids']);
+                TerritoryBlocks::sync($territory, $request->input('block_ids'));
 
                 return $territory;
             });
 
-            return $this->successResponse($this->present($territory->fresh($this->with)));
+            $territory->load(['neighborhood:id,name,city_id', 'congregation:id,name']);
+            $stats = $this->service->statsFor(collect([$territory]))[$territory->id];
+            foreach ($stats as $key => $value) {
+                $territory->setAttribute($key, $value);
+            }
+            $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats['partial_blocks'] ? 'partial' : null));
+
+            return $this->successResponse(
+                new TerritoryResource($territory),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
-        }
-    }
-
-    protected function presentMany($rows)
-    {
-        $stats = $this->service->statsFor($rows);
-
-        return $rows->map(function (Territory $t) use ($stats) {
-            return $this->shape($t, $stats[$t->id]);
-        })->values();
-    }
-
-    protected function present(Model $model): mixed
-    {
-        return $this->shape($model, $this->service->statsFor(collect([$model]))[$model->id]);
-    }
-
-    private function shape(Territory $t, array $stats): array
-    {
-        $arr = $t->toArray() + $stats;
-        $arr['map_status'] = $this->service->mapStatus($t->last_worked_at, $stats['partial_blocks'] ? 'partial' : null);
-        if (! request()->boolean('with_geometry')) {
-            unset($arr['geometry']);
-        }
-
-        return $arr;
-    }
-
-    public function find(Request $request, $id)
-    {
-        try {
-            $territory = Territory::with($this->with)->withTrashed()->findOrFail($id);
-            $data = $this->present($territory);
-            $last = PreachingRecord::with('captain:id,name')->where('territory_id', $id)->latest('performed_on')->latest('id')->first();
-            $data['last_record'] = $last ? ['id' => $last->id, 'performed_on' => $last->performed_on->toDateString(), 'completed' => $last->completed, 'captain' => $last->captain?->name] : null;
-            $data['blocks'] = $territory->blocks()->get(['id', 'code', 'neighborhood_id', 'last_worked_at'])->map(fn ($b) => ['id' => $b->id, 'code' => $b->code, 'last_worked_at' => $b->last_worked_at?->toDateString()]);
-            $data['next_outing'] = Outing::with('captain:id,name')->where('territory_id', $territory->id)->where('status', 'scheduled')->where('scheduled_at', '>=', now()->startOfDay())->orderBy('scheduled_at')->first(['id', 'scheduled_at', 'captain_id']);
-
-            return $this->successResponse($data);
-        } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
     /** Mapa general: todos los territorios como FeatureCollection, con el color lógico por estado. */
-    public function map(Request $request)
+    public function map(TerritoryMapRequest $request)
     {
         try {
             $congregation = Congregations::resolve($request->query('congregation_id'));
@@ -137,18 +313,31 @@ class TerritoryController extends CrudController
                 'map_status' => 'pending', 'progress' => $stats[$t->id]['progress'], 'center' => [$t->center_lat, $t->center_lng],
             ]])->values();
 
-            return $this->successResponse(['type' => 'FeatureCollection', 'features' => $features]);
+            return $this->successResponse(['type' => 'FeatureCollection', 'features' => $features], $this->getMessage('Success'), 200);
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
     /** Mapa de un territorio: su contorno y sus manzanas (GeoJSON) con avance y estado de cada una. */
-    public function mapOne(Request $request, $id)
+    public function mapOne(TerritoryMapOneRequest $request, $id)
     {
         try {
-            $territory = Territory::findOrFail($id);
-            $stats = $this->service->statsFor(collect([$territory]))[$id];
+            $territory = Territory::with(['neighborhood:id,name,city_id', 'congregation:id,name'])->findOrFail($id);
+            $stats = $this->service->statsFor(collect([$territory]))[$territory->id];
+            foreach ($stats as $key => $value) {
+                $territory->setAttribute($key, $value);
+            }
+            $territory->setAttribute('map_status', $this->service->mapStatus($territory->last_worked_at, $stats['partial_blocks'] ? 'partial' : null));
+
             $blocks = $this->service->blocksWithStatus($territory);
             $features = $blocks->map(fn ($b) => Geo::feature($b->geometry, [
                 'kind' => 'block', 'id' => $b->id, 'code' => $b->code, 'source' => $b->source, 'neighborhood' => $b->neighborhood?->name, 'notes' => $b->notes,
@@ -157,25 +346,31 @@ class TerritoryController extends CrudController
             ]))->filter()->values();
 
             return $this->successResponse([
-                'territory' => $this->shape($territory, $stats) + ['geometry' => $territory->geometry],
+                'territory' => (new TerritoryResource($territory))->resolve()['territory'] + ['geometry' => $territory->geometry],
                 'blocks' => ['type' => 'FeatureCollection', 'features' => $features],
                 'without_geometry' => $blocks->whereNull('geometry')->pluck('code')->values(),
-            ]);
+            ], $this->getMessage('Success'), 200);
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
     /** Historial: cada registro con sus manzanas y los ciclos cerrados. */
-    public function history(Request $request, $id)
+    public function history(TerritoryHistoryRequest $request, $id)
     {
         try {
             $territory = Territory::findOrFail($id);
-            $records = PreachingRecord::with(['captain:id,name', 'blocks.block:id,code'])
+            $records = PreachingRecord::with(['captain:id,first_name,middle_name,last_name,second_last_name', 'blocks.block:id,code'])
                 ->where('territory_id', $id)->orderByDesc('performed_on')->orderByDesc('id')->limit(100)->get()
                 ->map(fn ($r) => [
                     'id' => $r->id, 'performed_on' => $r->performed_on->toDateString(), 'completed' => $r->completed,
-                    'captain' => $r->captain?->name, 'participants' => $r->participants, 'duration_minutes' => $r->duration_minutes,
+                    'captain' => $r->captain?->full_name, 'participants' => $r->participants, 'duration_minutes' => $r->duration_minutes,
                     'observations' => $r->observations, 'cycle_id' => $r->cycle_id,
                     'blocks' => $r->blocks->map(fn ($b) => ['block_id' => $b->block_id, 'code' => $b->block?->code, 'status' => $b->status, 'note' => $b->note]),
                 ]);
@@ -184,25 +379,35 @@ class TerritoryController extends CrudController
                 'territory' => ['id' => $territory->id, 'number' => $territory->number, 'name' => $territory->name],
                 'cycles' => $territory->cycles()->orderByDesc('id')->get(['id', 'started_at', 'ended_at']),
                 'records' => $records,
-            ]);
+            ], $this->getMessage('Success'), 200);
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 
     /** Importa un FeatureCollection (geojson.io, Google My Maps convertido a GeoJSON...). */
-    public function import(Request $request, GeoImportService $importer)
+    public function import(TerritoryImportRequest $request, GeoImportService $importer)
     {
         try {
-            $data = $request->validate(['geojson' => ['required'], 'neighborhood_id' => ['required', \App\Support\Scope::exists('neighborhoods')]], [], ['geojson' => 'GeoJSON', 'neighborhood_id' => 'Barrio']);
-            $collection = is_string($data['geojson']) ? json_decode($data['geojson'], true) : $data['geojson'];
-            if (! is_array($collection) || ($collection['type'] ?? null) !== 'FeatureCollection' || ! is_array($collection['features'] ?? null)) {
-                throw new \DomainException('El archivo debe ser un GeoJSON de tipo FeatureCollection.');
-            }
+            $collection = is_string($request->input('geojson')) ? json_decode($request->input('geojson'), true) : $request->input('geojson');
 
-            return $this->successResponse($importer->import($collection, Neighborhood::findOrFail($data['neighborhood_id'])), 'Importación completada.');
+            return $this->successResponse($importer->import($collection, Neighborhood::findOrFail($request->input('neighborhood_id'))), 'Importación completada.', 200);
+        } catch (\DomainException $e) {
+            return $this->errorResponse(['message' => $e->getMessage()], 422);
         } catch (\Throwable $e) {
-            return $this->exceptionResponse($e);
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
         }
     }
 }

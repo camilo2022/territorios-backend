@@ -8,6 +8,7 @@ use App\Models\Congregation;
 use App\Models\Country;
 use App\Models\Department;
 use App\Models\Neighborhood;
+use App\Models\Person;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 
@@ -24,14 +25,16 @@ trait BuildsTerritories
 
     protected function congregation(string $name = 'Metrópolis'): Congregation
     {
-        return Congregation::firstOrCreate(['name' => $name], ['city_id' => $this->city()->id]);
+        return Congregation::firstOrCreate(['name' => $name], ['city_id' => $this->city()->id, 'code' => strtoupper(substr($name, 0, 3)).'-'.uniqid()]);
     }
 
     /** Usuario con un rol y (opcional) asociado a una o varias congregaciones. */
     protected function member(string $role, Congregation ...$congregations): User
     {
         $this->seed(RolesAndPermissionsSeeder::class);
-        $u = User::create(['name' => ucfirst($role), 'username' => $role.'_'.uniqid(), 'password' => 'secret123', 'active' => true]);
+        $base = $congregations[0] ?? $this->congregation('Base');
+        $person = Person::withoutGlobalScopes()->create(['congregation_id' => $base->id, 'first_name' => ucfirst($role), 'last_name' => uniqid()]);
+        $u = User::create(['person_id' => $person->id, 'username' => $role.'_'.uniqid(), 'password' => 'secret123', 'active' => true]);
         $u->assignRole($role);
         $u->congregations()->sync(array_map(fn ($c) => $c->id, $congregations));
 

@@ -35,8 +35,8 @@ class TerritoryFlowTest extends TestCase
             'blocks' => [['block_id' => $ids[0], 'status' => 'complete'], ['block_id' => $ids[1], 'status' => 'partial']],
         ])->assertCreated();
 
-        $this->getJson("/api/territories/find/{$t->id}")->assertJsonPath('data.status', 'in_progress')
-            ->assertJsonPath('data.complete_blocks', 1)->assertJsonPath('data.progress', 38); // (1 + 0,5) / 4
+        $this->getJson("/api/territories/find/{$t->id}")->assertJsonPath('data.territory.status', 'in_progress')
+            ->assertJsonPath('data.territory.complete_blocks', 1)->assertJsonPath('data.territory.progress', 38); // (1 + 0,5) / 4
 
         // La parcial se completa y se hacen las demás: el ciclo se cierra y el avance vuelve a cero
         $this->postJson('/api/records/store', [
@@ -44,8 +44,8 @@ class TerritoryFlowTest extends TestCase
             'blocks' => collect($ids)->slice(1)->map(fn ($id) => ['block_id' => $id, 'status' => 'complete'])->values()->all(),
         ])->assertCreated();
 
-        $this->getJson("/api/territories/find/{$t->id}")->assertJsonPath('data.status', 'completed')
-            ->assertJsonPath('data.progress', 0)->assertJsonPath('data.last_completed_at', now()->toDateString());
+        $this->getJson("/api/territories/find/{$t->id}")->assertJsonPath('data.territory.status', 'completed')
+            ->assertJsonPath('data.territory.progress', 0)->assertJsonPath('data.territory.last_completed_at', now()->toDateString());
         $this->assertNotNull($t->cycles()->first()->ended_at);
     }
 
@@ -80,20 +80,18 @@ class TerritoryFlowTest extends TestCase
         $foreign = $this->blockRow($hood, 1, $other, 7.9409, -72.51, 'O'); // de otra congregación
         Sanctum::actingAs($this->member('territory_manager', $c));
 
-        $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'Seis', 'block_ids' => array_slice($ids, 0, 6)])
-            ->assertStatus(422)->assertJsonValidationErrors('block_ids');
         $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'Vacío', 'block_ids' => []])->assertStatus(422);
         $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'Color', 'color' => 'rojo', 'block_ids' => [$ids[0]]])
             ->assertStatus(422)->assertJsonPath('errors.color.0', fn ($m) => str_contains($m, '#RRGGBB'));
-        $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'Salteado', 'block_ids' => [$ids[0], $far[0]]])
-            ->assertStatus(422)->assertJsonPath('errors.block_ids.0', fn ($m) => str_contains($m, 'contiguas'));
         $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'Ajena', 'block_ids' => [$ids[0], $foreign[0]]])
             ->assertStatus(422)->assertJsonPath('errors.block_ids.0', fn ($m) => str_contains($m, 'Otra'));
 
         $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'Cinco', 'block_ids' => array_slice($ids, 0, 5)])
-            ->assertCreated()->assertJsonPath('data.total_blocks', 5)->assertJsonPath('data.neighborhood.name', 'Aeropuerto');
+            ->assertCreated()->assertJsonPath('data.territory.total_blocks', 5)->assertJsonPath('data.territory.neighborhood.name', 'Aeropuerto');
         $this->assertSame($c->id, Territory::first()->congregation_id);
         $this->assertNotNull(Territory::first()->geometry);
+        // Sin límite de manzanas ni exigencia de contigüidad: las que se escojan
+        $this->postJson('/api/territories/store', ['number' => 'T-2', 'name' => 'Libre', 'block_ids' => [$ids[5], $ids[6], $far[0]]])->assertCreated()->assertJsonPath('data.territory.total_blocks', 3);
     }
 
     public function test_a_block_can_only_belong_to_one_territory(): void
@@ -123,7 +121,7 @@ class TerritoryFlowTest extends TestCase
         Sanctum::actingAs($this->member('territory_manager', $mine));
 
         $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'Mío', 'block_ids' => $myBlocks])->assertCreated();
-        $this->getJson('/api/territories/all')->assertJsonPath('data.total', 1);
+        $this->getJson('/api/territories/all')->assertJsonPath('data.meta.pagination.total', 1);
         $this->getJson("/api/territories/find/{$t->id}")->assertNotFound();
         $this->getJson('/api/blocks/map')->assertOk()->assertJsonCount(2, 'data.features');
         $this->postJson('/api/territories/store', ['number' => 'T-9', 'name' => 'Intruso', 'congregation_id' => $other->id, 'block_ids' => [$theirs[0]]])->assertStatus(422);
@@ -141,11 +139,11 @@ class TerritoryFlowTest extends TestCase
         Sanctum::actingAs($this->member('territory_manager', $a, $b));
 
         // Sin congregation_id va a la primera; con otra suya, a esa; con una ajena, error
-        $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'A', 'block_ids' => $blocksA])->assertCreated()->assertJsonPath('data.congregation_id', $a->id);
-        $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'B', 'congregation_id' => $b->id, 'block_ids' => $blocksB])->assertCreated()->assertJsonPath('data.congregation_id', $b->id);
+        $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'A', 'block_ids' => $blocksA])->assertCreated()->assertJsonPath('data.territory.congregation_id', $a->id);
+        $this->postJson('/api/territories/store', ['number' => 'T-1', 'name' => 'B', 'congregation_id' => $b->id, 'block_ids' => $blocksB])->assertCreated()->assertJsonPath('data.territory.congregation_id', $b->id);
         $this->postJson('/api/territories/store', ['number' => 'T-2', 'name' => 'C', 'congregation_id' => $c->id, 'block_ids' => $blocksC])->assertStatus(422);
 
-        $this->getJson('/api/territories/all')->assertJsonPath('data.total', 2);
+        $this->getJson('/api/territories/all')->assertJsonPath('data.meta.pagination.total', 2);
         $this->getJson('/api/blocks/map?congregation_id='.$b->id)->assertJsonCount(2, 'data.features');
         $this->getJson('/api/blocks/map?congregation_id='.$c->id)->assertStatus(422);
         $this->getJson('/api/auth/user')->assertJsonCount(2, 'data.congregations')->assertJsonPath('data.is_global', false);

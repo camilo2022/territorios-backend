@@ -16,7 +16,7 @@ class ReportsSeeder extends Seeder
     {
         $territory = ['label' => 'Territorio', 'type' => 'select', 'url' => '/territories/all', 'params' => ['per_page' => 500, 'column' => 'number', 'dir' => 'asc'], 'option' => ['number', 'name']];
         $congregation = ['label' => 'Congregación', 'type' => 'select', 'url' => '/congregations/all', 'params' => ['per_page' => 200, 'column' => 'name', 'dir' => 'asc'], 'option' => ['name']];
-        $captain = ['label' => 'Capitán', 'type' => 'select', 'url' => '/users/options', 'option' => ['name']];
+        $captain = ['label' => 'Capitán', 'type' => 'select', 'url' => '/people/options', 'option' => ['full_name']];
 
         $reports = [
             [
@@ -42,7 +42,7 @@ class ReportsSeeder extends Seeder
                             'neighborhood' => ['label' => 'Barrio', 'data_key' => 'territory.neighborhood.name'],
                         ]],
                         'people' => ['label' => 'Salida', 'fields' => [
-                            'captain' => ['label' => 'Capitán', 'data_key' => 'captain.name', 'default' => true],
+                            'captain' => ['label' => 'Capitán', 'data_key' => 'captain.full_name', 'default' => true],
                             'outing' => ['label' => 'Salida programada', 'data_key' => 'outing.scheduled_at', 'type' => 'datetime'],
                         ]],
                     ],
@@ -118,8 +118,8 @@ class ReportsSeeder extends Seeder
                             'week' => ['label' => 'Semana', 'data_key' => 'scheduled_at', 'type' => 'week', 'default' => true],
                             'scheduled_at' => ['label' => 'Día y hora', 'data_key' => 'scheduled_at', 'type' => 'datetime', 'default' => true],
                             'status' => ['label' => 'Estado', 'data_key' => 'status', 'type' => 'status', 'default' => true],
-                            'meeting_point' => ['label' => 'Punto de encuentro', 'data_key' => 'meetingPoint.name'],
-                            'captain' => ['label' => 'Capitán', 'data_key' => 'captain.name', 'default' => true],
+                            'meeting_point' => ['label' => 'Punto de encuentro (casa del anfitrión)', 'data_key' => 'host.address'],
+                            'captain' => ['label' => 'Capitán', 'data_key' => 'captain.full_name', 'default' => true],
                         ]],
                         'territory' => ['label' => 'Territorio', 'fields' => [
                             'territory' => ['label' => 'Territorio', 'data_key' => 'territory.number', 'default' => true],

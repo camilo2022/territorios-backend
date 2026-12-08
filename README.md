@@ -1,6 +1,6 @@
 # Territorios · Backend (Laravel 12)
 
-API para organizar la predicación por territorios: usuarios, roles y permisos, catálogo País → Departamento → Ciudad → Barrio (con sus manzanas reales de OpenStreetMap), congregaciones con barrios asignados (todo el barrio o por manzanas), territorios de 1 a 5 manzanas, salidas semanales con capitán, registro de lo trabajado (completo o parcial por manzana), ciclos de avance, notificaciones ("Eventos"), reportes dinámicos y auditoría por registro.
+API para organizar la predicación por territorios: usuarios, roles y permisos, catálogo País → Departamento → Ciudad → Barrio (con sus manzanas reales de OpenStreetMap), congregaciones con barrios asignados (todo el barrio o por manzanas), territorios de manzanas contiguas (sin límite), salidas semanales con capitán, registro de lo trabajado (completo o parcial por manzana), ciclos de avance, notificaciones ("Eventos"), reportes dinámicos y auditoría por registro.
 Sigue la forma de trabajar de `kanri-backend`: Sanctum + spatie/laravel-permission + owen-it/laravel-auditing, rutas `/{recurso}/all|find|store|update|delete|restore|audit`, respuestas `{data, message, error}`, validación en FormRequests (`app/Http/Requests`) y menú dinámico (módulos/submódulos atados a un permiso).
 
 ## Puesta en marcha
@@ -18,14 +18,14 @@ Usuarios: `admin` / `Admin2026*` (administración global: sin congregaciones, ve
 País → Departamento → Ciudad → Barrio (neighborhoods) → Manzanas (blocks)
                          └→ Congregación ⇄ Usuarios        (model_has_congregations, model_type 'user')
                             Congregación ⇄ Barrios         (model_has_congregations, model_type 'neighborhood', partial = todo o parte)
-                            Congregación → Territorio (1 a 5 manzanas contiguas suyas) → Salida semanal → Registro de predicación
+                            Congregación → Territorio (manzanas contiguas suyas) → Salida semanal → Registro de predicación
 ```
 - **Catálogo geográfico** (`countries`, `departments`, `cities`): el mismo de kanri (250 países, 5140 departamentos y las 1122 ciudades de Colombia del dataset abierto *countries-states-cities*, ODbL). En `kanri-backend/public` no hay JSON de ubicaciones; se exportó de la base de kanri (`kanri_etl`) a `database/seeders/data/locations.json` y `LocationsSeeder` lo inserta por lotes (no necesita internet ni la base de kanri).
 - **Barrio** (`neighborhoods`): nombre, ciudad, contorno opcional (GeoJSON) y su catálogo de **manzanas**.
 - **Congregación**: nombre y ciudad (el departamento y el país salen de la ciudad). Se le asignan barrios: **todo el barrio** o **parte del barrio** (se escogen manzanas). La asignación efectiva es **por manzana**: `blocks.congregation_id` es la congregación dueña (null = libre) y cada manzana es de una sola congregación a la vez; un barrio puede repartirse entre varias congregaciones (pivote polimórfico de muchos a muchos `model_has_congregations`, con `partial`).
 - **Usuarios ↔ congregaciones**: muchos a muchos por el mismo pivote. Un usuario **sin congregaciones es administración global**. Con varias, la app escoge la congregación activa y la manda como `congregation_id` (se valida que sea suya: `App\Support\Congregations::resolve`).
-- **Territorio** (`territories`, la tarjeta de predicación): de **1 a 5 manzanas contiguas** de su congregación (`App\Rules\AssignableBlocks`: máximo 5, que existan, que sean de la congregación, que no estén en otro territorio y que sean vecinas: algún vértice a menos de 60 m). Su contorno es la unión de sus manzanas y su barrio principal el de la mayoría.
-- **Salida semanal** (`outings`): día y hora, punto de encuentro, capitán (y auxiliar) de la congregación del territorio, y el territorio que se va a predicar.
+- **Territorio** (`territories`, la tarjeta de predicación): de **manzanas contiguas, sin límite** de su congregación (`AppRulesAssignableBlocks`: al menos una, que existan, que sean de la congregación, que no estén en otro territorio y que sean vecinas: algún vértice a menos de 60 m). Su contorno es la unión de sus manzanas y su barrio principal el de la mayoría.
+- **Salida semanal** (`outings`): día y hora, capitán (y auxiliar) de la congregación del territorio, y el territorio que se va a predicar.
 - **Aislamiento**: filtros globales (`BelongsToCongregation`, `AssignedToCongregation`, `ScopedThroughTerritory`) con `whereIn(congregation_id, congregaciones del usuario)`; las reglas `exists` usan `App\Support\Scope::exists`. Cada congregación solo ve sus manzanas, territorios, salidas, registros, usuarios y notificaciones.
 - **Ciclos** (`TerritoryService`): un ciclo empieza con el primer registro y se cierra cuando todas las manzanas quedan completas; el avance cuenta una manzana parcial como `partial_block_weight` (0,5). Colores del mapa: verde (trabajada hace menos de `stale_days`), amarillo (hace más, o a medias), rojo (nunca/pendiente).
 - **Sin conexión**: `POST /records/store` y `POST /outings/record/{id}` aceptan `client_uuid` (reenviar no duplica).
@@ -33,7 +33,7 @@ País → Departamento → Ciudad → Barrio (neighborhoods) → Manzanas (block
 ## Menú (seeder `ModulesAndSubmodulesSeeder`)
 - **Configuración**: Módulos, Usuarios, Roles, Permisos, Eventos (`/notifications`), Importar territorios (GeoJSON), Parámetros.
 - **Administración**: Mapa general (selector de congregación), Congregaciones (dentro: barrios asignados, territorios asignados, usuarios, mapa de la congregación), País → Departamentos → Ciudades → Barrios → Manzanas (cada nivel abre el siguiente filtrado por su padre).
-- **Programación**: Salidas semanales, Mis salidas, Puntos de encuentro.
+- **Programación**: Salidas semanales y Mis salidas (el lugar de la salida es la dirección del hermano anfitrión).
 - **Reportes**: reportes dinámicos.
 Territorios, barrios y manzanas ya no son menús sueltos (viven dentro de la congregación y del barrio). "No visitar" no se usa en la app (la tabla y la ruta `/do_not_visit` siguen).
 
@@ -44,15 +44,15 @@ Territorios, barrios y manzanas ya no son menús sueltos (viven dentro de la con
 | `/countries` `/departments?country_id=` `/cities?department_id=` `/neighborhoods?city_id=` `/blocks?neighborhood_id=` | catálogo (CRUD + audit) |
 | `GET /neighborhoods/map/{id}` · `POST /neighborhoods/osm_blocks/{id}` | manzanas del barrio en GeoJSON · traer manzanas de OSM |
 | `/congregations` · `GET /congregations/find/{id}` · `POST /congregations/assign_neighborhood/{id}` `{neighborhood_id, mode: all|partial, block_ids}` · `DELETE /congregations/unassign_neighborhood/{id}` · `GET /congregations/neighborhood_options/{id}` · `PUT /congregations/users/{id}` | congregaciones, barrios (todo o parte) y usuarios |
-| `/territories` `{congregation_id?, number, name, block_ids[1..5]}` · `PUT /territories/blocks/{id}` · `/territories/map/{id}` · `/territories/history/{id}` · `POST /territories/import {neighborhood_id, geojson}` | territorios |
+| `/territories` `{congregation_id?, number, name, block_ids[]}` · `PUT /territories/blocks/{id}` · `/territories/map/{id}` · `/territories/history/{id}` · `POST /territories/import {neighborhood_id, geojson}` | territorios |
 | `GET /blocks/map?congregation_id=&neighborhood_id=&territory_id=&bbox=` | mapa general por manzanas con `map_status` |
-| `/outings` (`congregation_id`, `week`, `mine`, `upcoming`) · `POST /outings/record/{id}` · `/meeting_points` · `/records` | programación y registro |
-| `GET /notifications/all` · `POST /notifications/read` | Eventos (notificaciones) |
+| `/outings` (`congregation_id`, `week`, `mine`, `upcoming`) · `POST /outings/record/{id}` · `/records` | programación y registro |
+| `GET /notifications/all` · `PATCH /notifications/read/{id}` · `POST /notifications/read_all` · `/notification_types` | Eventos (notificaciones) |
 | `GET /reports/all` · `GET /reports/find/{id}` · `POST /reports/{id}/generate` · `GET /reports/territory/{id}/pdf` | reportes dinámicos y tarjeta PDF |
 | `GET /{recurso}/audit/{id}` · `/settings/all` · `/audits/all` | historial por registro, parámetros, auditoría general |
 
 ## Notificaciones ("Eventos")
-Tabla `notifications` (`App\Services\NotificationService`): tipo, título, mensaje, congregación, quién (`user_id`), entidad a abrir (`subject_type`/`subject_id`) y fecha. Tipos: `congregation_created`, `congregation_updated`, `neighborhood_assigned`, `territory_created`, `outing_created`, `outing_territory`, `territory_worked` (p. ej. «Ana Pérez registró T-01 · completo · 2 manzanas»). Cada usuario ve las de sus congregaciones; `users.notifications_read_at` lleva el contador de la campana. (kanri no tiene notificaciones: la estructura es propia.) Push con FCM queda pendiente.
+Tabla `notifications` (`App\Services\NotificationService`): una fila por usuario destinatario, con `notification_type_id` (catálogo `notification_types`), título, mensaje, congregación, entidad a abrir (`model_type`/`model_id`) y `read_at` (sin leer = nulo). Los destinatarios de cada tipo salen de `notification_type_recipients` (usuario, permiso, rol, rango o asignación). Tipos: `congregation_created`, `congregation_updated`, `neighborhood_assigned`, `territory_created`, `outing_created`, `outing_territory`, `territory_worked` (p. ej. «Ana Pérez registró T-01 · completo · 2 manzanas»). Cada usuario ve las suyas; el contador de la campana son las de `read_at` nulo. Push con FCM queda pendiente.
 
 ## Reportes dinámicos
 Como los de kanri: cada reporte es una fila de `reports` con `settings` (modelo base, grupos de columnas con `data_key` por relaciones, tipos `date|ago|boolean|status|count|stat|week`, y filtros `select|date_range|boolean|number|months_without`) y un permiso `reports.view.<slug>` (`App\Services\ReportEngine`). Para agregar un reporte basta agregarlo en `ReportsSeeder` (o insertar la fila) y dar el permiso: aparece solo en la app. Iniciales: Historial de un territorio, Avance por territorio, Territorios sin trabajar, Salidas por congregación y semana. Sin exportación a Excel (kanri usa Maatwebsite; aquí no está instalado).

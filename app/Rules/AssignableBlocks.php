@@ -10,7 +10,7 @@ use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 
 /**
- * Manzanas con las que se arma un territorio: de 1 a 5, existentes, asignadas a la congregación del territorio,
+ * Manzanas con las que se arma un territorio: las que se escojan (sin límite), existentes, asignadas a la congregación del territorio,
  * que no estén en otro territorio y contiguas entre sí. Se usa en los FormRequest de territorios y, como red de
  * seguridad, en TerritoryBlocks::sync.
  */
@@ -31,9 +31,8 @@ class AssignableBlocks implements ValidationRule
     public static function problem(?int $congregationId, ?int $territoryId, array $ids): ?string
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
-        $max = TerritoryBlocks::MAX_BLOCKS;
-        if (count($ids) < 1 || count($ids) > $max) {
-            return "Un territorio se arma con 1 a $max manzanas (escogiste ".count($ids).').';
+        if (count($ids) < 1) {
+            return 'Escoge al menos una manzana para el territorio.';
         }
         $blocks = Block::withoutGlobalScopes()->whereNull('deleted_at')->whereIn('id', $ids)->get();
         if ($blocks->count() !== count($ids)) {
@@ -52,10 +51,6 @@ class AssignableBlocks implements ValidationRule
 
             return 'Estas manzanas ya pertenecen a otro territorio: '.$taken->map(fn ($b) => "{$b->code} (ya está en {$names[$b->territory_id]})")->implode(', ').'.';
         }
-        if (! TerritoryBlocks::contiguous($blocks)) {
-            return 'Las manzanas de un territorio deben ser contiguas (una al lado de la otra).';
-        }
-
         return null;
     }
 }

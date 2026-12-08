@@ -10,12 +10,10 @@ use Illuminate\Support\Collection;
 
 /**
  * Arma un territorio (tarjeta de predicación) escogiendo manzanas de los barrios asignados a su congregación.
- * Reglas (App\Rules\AssignableBlocks): de 1 a 5 manzanas de la congregación, contiguas y cada una en UN solo territorio.
+ * Reglas (App\Rules\AssignableBlocks): las manzanas escogidas (sin límite) de la congregación, contiguas y cada una en UN solo territorio.
  */
 class TerritoryBlocks
 {
-    public const MAX_BLOCKS = 5;
-
     /** Dos manzanas son vecinas si algún vértice de una está a menos de esto (m) de un vértice de la otra (la calle las separa). */
     public const NEIGHBOR_METERS = 60.0;
 

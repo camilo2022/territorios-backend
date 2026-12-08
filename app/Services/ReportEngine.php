@@ -14,7 +14,7 @@ use Illuminate\Support\Arr;
  *  model     clase Eloquent base (sus filtros globales aplican el aislamiento por congregación)
  *  order     [[columna, asc|desc], ...]
  *  fields    grupos de columnas: { grupo: { label, fields: { clave: { label, data_key, type?, default?, ...} } } }
- *            data_key: ruta con puntos (relaciones), p. ej. "territory.number" o "captain.name"
+ *            data_key: ruta con puntos (relaciones), p. ej. "territory.number" o "captain.full_name"
  *            type: text (por defecto) | date | datetime | ago (hace X días) | boolean | number | status | week
  *                  | count (relation + where?) | stat (dato del avance: progress, total_blocks, complete_blocks, ...)
  *            default: true = viene marcada al abrir el reporte

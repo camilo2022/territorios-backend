@@ -16,7 +16,6 @@ use Illuminate\Support\Facades\DB;
  *  - "territory": number, name, color?   (territorio de la congregación a la que está asignado el barrio)
  *  - "block": code, territory? (número; si falta, la manzana queda libre), order?, notes?
  * Si falta `kind` pero hay `code`, se toma como manzana; si hay `number`, como territorio. Reimportar actualiza lo existente.
- * Un territorio no puede pasar de TerritoryBlocks::MAX_BLOCKS manzanas.
  */
 class GeoImportService
 {
@@ -81,10 +80,7 @@ class GeoImportService
                 if ($block->territory_id && $t && $block->territory_id !== $t->id) {
                     $summary['skipped']++; $summary['errors'][] = "Elemento $n: la manzana {$p['code']} ya pertenece a otro territorio."; continue;
                 }
-                if ($t && $block->territory_id !== $t->id && Block::withoutGlobalScopes()->where('territory_id', $t->id)->count() >= TerritoryBlocks::MAX_BLOCKS) {
-                    $summary['skipped']++; $summary['errors'][] = "Elemento $n: el territorio {$t->number} ya tiene ".TerritoryBlocks::MAX_BLOCKS.' manzanas.'; continue;
-                }
-                $block->fill([
+                                $block->fill([
                     'territory_id' => $t?->id ?? $block->territory_id,
                     'geometry' => $g, 'center_lat' => $lat, 'center_lng' => $lng, 'sort_order' => (int) ($p['order'] ?? 0), 'notes' => $p['notes'] ?? null,
                     'source' => $block->exists ? $block->source : 'import',

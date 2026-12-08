@@ -24,9 +24,19 @@ class RolesAndPermissionsSeeder extends Seeder
         'territories' => ['territorios', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
         'neighborhoods' => ['barrios', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
         'blocks' => ['manzanas', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
-        'meeting_points' => ['puntos de encuentro', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
         'outings' => ['salidas', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
         'records' => ['registros de predicación', ['all', 'find', 'store', 'audit']],
+        'people' => ['personas', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'groups' => ['grupos', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'kingdom_halls' => ['salones del reino', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'ranks' => ['rangos', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'assignments' => ['asignaciones', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'person_types' => ['tipos de persona', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'document_types' => ['tipos de documento', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'marital_statuses' => ['estados civiles', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'genders' => ['sexos', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'kinships' => ['parentescos', ['all', 'find', 'store', 'update', 'delete', 'restore', 'audit']],
+        'notification_types' => ['tipos de notificación', ['all', 'find', 'update']],
     ];
 
     private const ACTION = [
@@ -38,6 +48,7 @@ class RolesAndPermissionsSeeder extends Seeder
         'territories.map' => ['Ver mapa general', 'Permite ver todos los territorios en el mapa con su estado.'],
         'territories.history' => ['Ver historial de territorios', 'Permite ver los registros y ciclos de un territorio.'],
         'territories.import' => ['Importar territorios (GeoJSON)', 'Permite importar manzanas y territorios de un barrio desde un archivo GeoJSON.'],
+        'people.manage_group' => ['Gestionar personas de mi grupo', 'Permite a capitanes y subcapitanes editar los datos de las personas de su grupo.'],
         'outings.mine' => ['Ver mis salidas', 'Permite ver las salidas donde la persona es capitán o auxiliar.'],
         'outings.assign_captain' => ['Asignar capitán', 'Permite escoger o cambiar el capitán y el auxiliar de una salida.'],
         'outings.record' => ['Registrar predicación', 'Permite registrar lo trabajado en una salida.'],
@@ -86,19 +97,19 @@ class RolesAndPermissionsSeeder extends Seeder
             'admin' => ['Administrador', 'Todo: usuarios, roles, configuración y territorios.', $names],
             'territory_manager' => ['Encargado de territorios', 'Crea y edita territorios, barrios y manzanas, y revisa el avance.', array_merge(
                 $only(['territories', 'neighborhoods', 'blocks', 'reports'], ['audit']),
-                $read('meeting_points', 'outings', 'records', 'countries', 'departments', 'cities', 'congregations'), ['territories.map', 'territories.history', 'territories.import', 'notifications.all'],
+                $read('outings', 'records', 'countries', 'departments', 'cities', 'congregations'), ['territories.map', 'territories.history', 'territories.import', 'notifications.all'],
             )],
             'outing_coordinator' => ['Coordinador de salidas', 'Programa las salidas de la semana y escoge al capitán de cada una.', array_merge(
-                $only(['meeting_points', 'outings'], ['audit', 'delete', 'restore']),
+                $only(['outings'], ['audit', 'delete', 'restore']),
                 $read('territories', 'blocks', 'records', 'congregations'),
                 ['territories.map', 'territories.history', 'outings.assign_captain', 'outings.mine', 'notifications.all', 'reports.all', 'reports.view.territory_history', 'reports.view.territory_progress', 'reports.view.unworked', 'reports.view.outings'],
             )],
             'captain' => ['Capitán', 'Ve sus salidas y, al terminar, anota qué se trabajó.', array_merge(
-                $read('territories', 'blocks', 'meeting_points', 'outings', 'records'),
+                $read('territories', 'blocks', 'outings', 'records'),
                 ['territories.map', 'territories.history', 'outings.mine', 'outings.record', 'records.store', 'notifications.all', 'reports.all', 'reports.view.territory_history'],
             )],
             'publisher' => ['Publicador', 'Ve las salidas de la semana y el mapa del territorio donde va a predicar.', array_merge(
-                $read('territories', 'blocks', 'meeting_points', 'outings'), ['territories.map', 'outings.mine', 'notifications.all'],
+                $read('territories', 'blocks', 'outings'), ['territories.map', 'outings.mine', 'notifications.all'],
             )],
         ];
 

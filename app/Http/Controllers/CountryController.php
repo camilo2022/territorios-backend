@@ -2,40 +2,175 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Country\CountryAllRequest;
+use App\Http\Requests\Country\CountryDeleteRequest;
+use App\Http\Requests\Country\CountryFindRequest;
+use App\Http\Requests\Country\CountryRestoreRequest;
+use App\Http\Requests\Country\CountryStoreRequest;
+use App\Http\Requests\Country\CountryUpdateRequest;
+use App\Http\Resources\Location\CountryCollection;
+use App\Http\Resources\Location\CountryResource;
 use App\Models\Country;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Validation\Rule;
+use App\Traits\ApiMessage;
+use App\Traits\ApiResponser;
 
 /** Países (catálogo de kanri). Cada país abre sus departamentos. */
-class CountryController extends CrudController
+class CountryController extends Controller
 {
-    protected string $model = Country::class;
-    protected array $search = ['name', 'iso2'];
-    protected array $sortable = ['id', 'name', 'iso2', 'created_at'];
+    use ApiMessage, ApiResponser;
 
-    protected function labels(): array
+    public function all(CountryAllRequest $request)
     {
-        return ['name' => 'Nombre', 'iso2' => 'Código ISO'];
+        try {
+            $countries = Country::withCount('departments')
+                ->when($request->filled('search'), function ($query) use ($request) {
+                    return $query->search($request->input('search'));
+                })
+                ->when($request->boolean('with_trashed'), function ($query) {
+                    return $query->withTrashed();
+                })
+                ->when($request->filled('column') && $request->filled('dir'), function ($query) use ($request) {
+                    return $query->sort($request->input('column'), $request->input('dir'));
+                });
+
+            $countries = $countries->paginate($request->integer('per_page', max($countries->count(), 1)));
+
+            return $this->successResponse(
+                new CountryCollection($countries),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    protected function rules(?Model $model): array
+    public function find(CountryFindRequest $request, $id)
     {
-        return [
-            'name' => ['required', 'string', 'max:100', Rule::unique('countries', 'name')->ignore($model?->id)],
-            'iso2' => ['nullable', 'string', 'size:2', 'alpha'],
-        ];
+        try {
+            $country = Country::withCount('departments')->withTrashed()->findOrFail($id);
+
+            return $this->successResponse(
+                new CountryResource($country),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    protected function prepare(array $data, ?Model $model, \Illuminate\Http\Request $request): array
+    public function store(CountryStoreRequest $request)
     {
-        $data['name'] = trim($data['name']);
-        $data['iso2'] = isset($data['iso2']) ? strtoupper($data['iso2']) : null;
+        try {
+            $country = new Country();
+            $country->name = trim($request->input('name'));
+            $country->iso2 = $request->filled('iso2') ? strtoupper($request->input('iso2')) : null;
 
-        return $data;
+            $country->save();
+
+            $country->loadCount('departments');
+
+            return $this->successResponse(
+                new CountryResource($country),
+                $this->getMessage('Success'),
+                201
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    protected function query(\Illuminate\Http\Request $request): \Illuminate\Database\Eloquent\Builder
+    public function update(CountryUpdateRequest $request, $id)
     {
-        return parent::query($request)->withCount('departments');
+        try {
+            $country = Country::findOrFail($id);
+            $country->name = trim($request->input('name'));
+            $country->iso2 = $request->filled('iso2') ? strtoupper($request->input('iso2')) : null;
+
+            $country->save();
+
+            $country->loadCount('departments');
+
+            return $this->successResponse(
+                new CountryResource($country),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function delete(CountryDeleteRequest $request, $id)
+    {
+        try {
+            $country = Country::findOrFail($id);
+            $country->delete();
+
+            $country->loadCount('departments');
+
+            return $this->successResponse(
+                new CountryResource($country),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function restore(CountryRestoreRequest $request, $id)
+    {
+        try {
+            $country = Country::withTrashed()->findOrFail($id);
+            $country->restore();
+
+            $country->loadCount('departments');
+
+            return $this->successResponse(
+                new CountryResource($country),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 }

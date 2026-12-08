@@ -6,7 +6,6 @@ use App\Models\Block;
 use App\Models\City;
 use App\Models\Congregation;
 use App\Models\Department;
-use App\Models\MeetingPoint;
 use App\Models\Neighborhood;
 use App\Models\Outing;
 use App\Models\Territory;
@@ -28,7 +27,7 @@ use Illuminate\Support\Collection;
  *   Metrópolis, García Herreros, Aeropuerto (solo la parte de la Calle 15 con Avenida 2 hasta la Calle 24), Cenabastos
  *   y Puerto Santander.
  * - Congregación Aeropuerto Norte: el resto del barrio Aeropuerto (un barrio repartido por manzanas entre dos congregaciones).
- * - Territorios de 1 a 5 manzanas contiguas (menos manzanas cuanto más grandes son), con registros que dejan
+ * - Territorios de varias manzanas contiguas (menos manzanas cuanto más grandes son), con registros que dejan
  *   territorios verdes, amarillos y rojos; salidas semanales pasadas y próximas; notificaciones de todo eso.
  */
 class DemoSeeder extends Seeder
@@ -39,7 +38,7 @@ class DemoSeeder extends Seeder
 
     public function run(): void
     {
-        if (Congregation::where('name', 'Metrópolis')->exists()) {
+        if (Territory::withoutGlobalScopes()->exists()) {
             return;
         }
         // Que los datos de ejemplo queden en el historial (botón "Historial" de cada registro)
@@ -49,13 +48,15 @@ class DemoSeeder extends Seeder
         $notify = app(NotificationService::class);
 
         // Congregaciones y su único usuario
-        $metropolis = Congregation::create(['name' => 'Metrópolis', 'city_id' => $cities['Cúcuta']]);
-        $norte = Congregation::create(['name' => 'Aeropuerto Norte', 'city_id' => $cities['Cúcuta']]);
+        // Metrópolis (con su salón del reino y la persona Camilo) la deja CongregationSeeder
+        $metropolis = Congregation::where('name', 'Metrópolis')->firstOrFail();
+        $norte = Congregation::firstOrCreate(['name' => 'Aeropuerto Norte'], ['code' => 'AEN', 'city_id' => $cities['Cúcuta'], 'weekday_meeting_day' => 2, 'weekday_meeting_time' => '19:00', 'weekend_meeting_day' => 0, 'weekend_meeting_time' => '10:00']);
         $admin = User::where('username', 'camilo.acacio')->first();
+        $camilo = $admin->person;
         // Un solo usuario: camilo.acacio (administrador) queda asociado a Metrópolis
         $admin->congregations()->syncWithoutDetaching([$metropolis->id]);
-        $notify->notify('congregation_created', $metropolis->id, 'Administrador creó la congregación Metrópolis (Cúcuta).', $admin, 'congregation', $metropolis->id, [], now()->subDays(130));
-        $notify->notify('congregation_created', $norte->id, 'Administrador creó la congregación Aeropuerto Norte (Cúcuta).', $admin, 'congregation', $norte->id, [], now()->subDays(130));
+        $notify->notify('congregation_created', $metropolis->id, 'Administrador creó la congregación Metrópolis (Cúcuta).', 'congregation', $metropolis->id, now()->subDays(130));
+        $notify->notify('congregation_created', $norte->id, 'Administrador creó la congregación Aeropuerto Norte (Cúcuta).', 'congregation', $norte->id, now()->subDays(130));
 
         // Barrios con sus manzanas reales (OSM) y asignación por manzana
         $hoods = json_decode(file_get_contents(database_path('seeders/data/neighborhoods.json')), true);
@@ -63,8 +64,8 @@ class DemoSeeder extends Seeder
         foreach ($hoods as $i => $h) {
             $cityId = $cities[$h['city']] ?? $cities['Cúcuta'];
             $geometry = Geo::normalize($h['geometry'] ?? null);
-            $hood = Neighborhood::create([
-                'city_id' => $cityId, 'name' => $h['name'], 'geometry' => $geometry,
+            $hood = Neighborhood::updateOrCreate(['city_id' => $cityId, 'name' => $h['name']], [
+                'geometry' => $geometry,
                 'center_lat' => $h['center'][0] ?? null, 'center_lng' => $h['center'][1] ?? null,
                 'color' => self::COLORS[$i % count(self::COLORS)], 'notes' => $h['notes'] ?? null,
             ]);
@@ -87,17 +88,17 @@ class DemoSeeder extends Seeder
             // Del resto del barrio, la mitad (en orden de filas) es de Aeropuerto Norte y la otra mitad queda libre
             $parts['otra'] = array_slice($parts['otra'], 0, (int) ceil(count($parts['otra']) / 2));
             Block::whereIn('id', $parts['metropolis'])->update(['congregation_id' => $metropolis->id]);
-            $metropolis->neighborhoods()->attach($hood->id, ['partial' => $isSplit]);
+            $metropolis->neighborhoods()->syncWithoutDetaching([$hood->id => ['partial' => $isSplit]]);
             $assigned[] = $h['name'].($isSplit ? ' (parte)' : '');
             if ($isSplit) {
                 Block::whereIn('id', $parts['otra'])->update(['congregation_id' => $norte->id]);
-                $norte->neighborhoods()->attach($hood->id, ['partial' => true]);
+                $norte->neighborhoods()->syncWithoutDetaching([$hood->id => ['partial' => true]]);
                 $notify->neighborhoodsAssigned($norte, [$h['name'].' ('.count($parts['otra']).' manzanas)'], $admin, now()->subDays(129));
             }
         }
         $notify->neighborhoodsAssigned($metropolis, $assigned, $admin, now()->subDays(129));
 
-        // Territorios de 1 a 5 manzanas contiguas
+        // Territorios de manzanas contiguas
         $next = 1;
         $territories = ['metropolis' => [], 'norte' => []];
         foreach (Neighborhood::orderBy('id')->get() as $i => $hood) {
@@ -108,7 +109,8 @@ class DemoSeeder extends Seeder
                 }
                 $made = 0;
                 foreach ($this->clusters($blocks, $limit) as $j => $group) {
-                    $number = sprintf('%s-%02d', $key === 'norte' ? 'N' : 'T', $key === 'norte' ? count($territories['norte']) + 1 : $next++);
+                    // Código del territorio dentro de la congregación: 3 letras del barrio + consecutivo (AER-001)
+                    $number = sprintf('%s-%03d', strtoupper(substr(preg_replace('/[^A-Za-z]/', '', \Illuminate\Support\Str::ascii($hood->name)), 0, 3)), $j + 1);
                     $t = Territory::create([
                         'congregation_id' => $c->id, 'number' => $number, 'name' => $hood->name.' '.($j + 1),
                         'color' => self::COLORS[($i + $j) % count(self::COLORS)],
@@ -121,13 +123,7 @@ class DemoSeeder extends Seeder
             }
         }
 
-        $point = MeetingPoint::create([
-            'congregation_id' => $metropolis->id, 'name' => 'Salón del Reino Metrópolis', 'address' => 'Calle 16 # 10-20, Aeropuerto',
-            'location' => ['type' => 'Point', 'coordinates' => [-72.50971, 7.93988]], 'latitude' => 7.93988, 'longitude' => -72.50971,
-        ]);
-        MeetingPoint::create(['congregation_id' => $norte->id, 'name' => 'Salón del Reino Norte', 'address' => 'Avenida 2 # 22-15']);
-
-        $this->history($territories['metropolis'], $territories['norte'], $point);
+        $this->history($territories['metropolis'], $territories['norte'], $camilo);
     }
 
     /**
@@ -181,7 +177,7 @@ class DemoSeeder extends Seeder
      * Historial para que el mapa muestre los tres colores (verde: trabajado hace menos de `stale_days`; amarillo: hace
      * más o a medias; rojo: nunca) y para las notificaciones. Las fechas son relativas a hoy.
      */
-    private function history(array $mine, array $theirs, MeetingPoint $point): void
+    private function history(array $mine, array $theirs, \App\Models\Person $camilo): void
     {
         $service = app(TerritoryService::class);
         $notify = app(NotificationService::class);
@@ -198,7 +194,7 @@ class DemoSeeder extends Seeder
             switch ($k % 5) {
                 case 0: // verde: completo hace pocos días (el primero, con salida programada)
                     if ($k === 0) {
-                        $past = Outing::create(['scheduled_at' => now()->subDays(9)->setTime(9, 0), 'territory_id' => $t->id, 'meeting_point_id' => $point->id, 'captain_id' => $ana->id, 'created_by' => $coordinator->id]);
+                        $past = Outing::create(['scheduled_at' => now()->subDays(9)->setTime(9, 0), 'territory_id' => $t->id, 'captain_id' => $camilo->id, 'host_person_id' => $camilo->id, 'created_by' => $coordinator->id]);
                         $notify->outingCreated($past, $coordinator, now()->subDays(12));
                         $record($t, 9, $ana, null, $past);
                     } else {
@@ -234,8 +230,8 @@ class DemoSeeder extends Seeder
                 continue;
             }
             $outing = Outing::create([
-                'scheduled_at' => now()->next($day)->setTime($hour, $min), 'territory_id' => $red[$i]->id, 'meeting_point_id' => $point->id,
-                'captain_id' => $i ? $ana->id : $juan->id, 'created_by' => $coordinator->id, 'notes' => $i ? null : 'Empezar por la esquina de la avenida.',
+                'scheduled_at' => now()->next($day)->setTime($hour, $min), 'territory_id' => $red[$i]->id,
+                'captain_id' => $camilo->id, 'host_person_id' => $camilo->id, 'created_by' => $coordinator->id, 'notes' => $i ? null : 'Empezar por la esquina de la avenida.',
             ]);
             $notify->outingCreated($outing, $coordinator, now()->subDays(1 + $i));
         }

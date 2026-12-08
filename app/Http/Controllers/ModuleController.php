@@ -2,28 +2,165 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Module\ModuleAllRequest;
+use App\Http\Requests\Module\ModuleDeleteRequest;
+use App\Http\Requests\Module\ModuleFindRequest;
+use App\Http\Requests\Module\ModuleRestoreRequest;
+use App\Http\Requests\Module\ModuleStoreRequest;
+use App\Http\Requests\Module\ModuleUpdateRequest;
+use App\Http\Resources\Module\ModuleCollection;
+use App\Http\Resources\Module\ModuleResource;
 use App\Models\Module;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Validation\Rule;
+use App\Traits\ApiMessage;
+use App\Traits\ApiResponser;
 
-class ModuleController extends CrudController
+class ModuleController extends Controller
 {
-    protected string $model = Module::class;
-    protected array $with = ['submodules.permission:id,name,title'];
-    protected array $search = ['name'];
-    protected array $sortable = ['id', 'name', 'sort_order', 'created_at'];
+    use ApiMessage, ApiResponser;
 
-    protected function labels(): array
+    public function all(ModuleAllRequest $request)
     {
-        return ['name' => 'Nombre', 'icon' => 'Ícono', 'sort_order' => 'Orden'];
+        try {
+            $modules = Module::with(['submodules.permission:id,name,title'])->when($request->filled('search'), function ($query) use ($request) {
+                return $query->search($request->input('search'));
+            })
+                ->when($request->boolean('with_trashed'), function ($query) {
+                    return $query->withTrashed();
+                })
+                ->when($request->filled('column') && $request->filled('dir'), function ($query) use ($request) {
+                    return $query->sort($request->input('column'), $request->input('dir'));
+                });
+
+            $modules = $modules->paginate($request->integer('per_page', max($modules->count(), 1)));
+
+            return $this->successResponse(
+                new ModuleCollection($modules),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    protected function rules(?Model $model): array
+    public function find(ModuleFindRequest $request, $id)
     {
-        return [
-            'name' => ['required', 'string', 'max:60', Rule::unique('modules', 'name')->ignore($model?->id)],
-            'icon' => ['required', 'string', 'max:40'],
-            'sort_order' => ['nullable', 'integer', 'min:0'],
-        ];
+        try {
+            $module = Module::with(['submodules.permission:id,name,title'])->withTrashed()->findOrFail($id);
+
+            return $this->successResponse(
+                new ModuleResource($module),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function store(ModuleStoreRequest $request)
+    {
+        try {
+            $module = new Module();
+            $module->name = $request->input('name');
+            $module->icon = $request->input('icon');
+            $module->sort_order = $request->integer('sort_order', 0);
+            $module->save();
+
+            return $this->successResponse(
+                new ModuleResource($module->load(['submodules.permission:id,name,title'])),
+                $this->getMessage('Success'),
+                201
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function update(ModuleUpdateRequest $request, $id)
+    {
+        try {
+            $module = Module::findOrFail($id);
+            $module->name = $request->input('name');
+            $module->icon = $request->input('icon');
+            $module->sort_order = $request->integer('sort_order', 0);
+            $module->save();
+
+            return $this->successResponse(
+                new ModuleResource($module->load(['submodules.permission:id,name,title'])),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function delete(ModuleDeleteRequest $request, $id)
+    {
+        try {
+            $module = Module::findOrFail($id);
+            $module->delete();
+
+            return $this->successResponse(
+                new ModuleResource($module->load(['submodules.permission:id,name,title'])),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function restore(ModuleRestoreRequest $request, $id)
+    {
+        try {
+            $module = Module::withTrashed()->findOrFail($id);
+            $module->restore();
+
+            return $this->successResponse(
+                new ModuleResource($module->load(['submodules.permission:id,name,title'])),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 }

@@ -2,13 +2,15 @@
 
 namespace App\Models;
 
+use App\Traits\SortableByRelation;
+use Illuminate\Database\Eloquent\Builder;
 use OwenIt\Auditing\Auditable as Auditing;
 use OwenIt\Auditing\Contracts\Auditable;
 use Spatie\Permission\Models\Role as SpatieRole;
 
 class Role extends SpatieRole implements Auditable
 {
-    use Auditing;
+    use Auditing, SortableByRelation;
 
     protected $fillable = ['name', 'guard_name', 'title', 'description'];
 
@@ -19,5 +21,31 @@ class Role extends SpatieRole implements Auditable
     protected static function booted()
     {
         static::creating(fn ($m) => $m->guard_name = 'api');
+    }
+
+    public function scopeSearch(Builder $query, ?string $search = null): Builder
+    {
+        $search = trim((string) $search);
+        if ($search === '') return $query;
+
+        $like = '%' . str_replace(['%', '_'], ['\%', '\_'], preg_replace('/\s+/', ' ', $search)) . '%';
+
+        return $query->where(function (Builder $q) use ($like) {
+            $q->orWhere('name', 'LIKE', $like)
+                ->orWhere('title', 'LIKE', $like)
+                ->orWhere('description', 'LIKE', $like);
+        });
+    }
+
+    public static function sortable_columns(): array
+    {
+        return [
+            'id' => 'id',
+            'name' => 'name',
+            'title' => 'title',
+            'description' => 'description',
+            'created_at' => 'created_at',
+            'updated_at' => 'updated_at',
+        ];
     }
 }

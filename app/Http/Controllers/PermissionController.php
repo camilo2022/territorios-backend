@@ -2,33 +2,116 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Permission\PermissionAllRequest;
+use App\Http\Requests\Permission\PermissionFindRequest;
+use App\Http\Requests\Permission\PermissionStoreRequest;
+use App\Http\Requests\Permission\PermissionUpdateRequest;
+use App\Http\Resources\Permission\PermissionCollection;
+use App\Http\Resources\Permission\PermissionResource;
 use App\Models\Permission;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Traits\ApiMessage;
+use App\Traits\ApiResponser;
 
-class PermissionController extends CrudController
+class PermissionController extends Controller
 {
-    protected string $model = Permission::class;
-    protected array $search = ['name', 'title', 'description'];
-    protected array $sortable = ['id', 'name', 'title', 'created_at'];
+    use ApiMessage, ApiResponser;
 
-    protected function labels(): array
+    public function all(PermissionAllRequest $request)
     {
-        return ['name' => 'Nombre', 'title' => 'Título', 'description' => 'Descripción'];
+        try {
+            $permissions = Permission::when($request->filled('search'), function ($query) use ($request) {
+                return $query->search($request->input('search'));
+            })
+                ->when($request->filled('column') && $request->filled('dir'), function ($query) use ($request) {
+                    return $query->sort($request->input('column'), $request->input('dir'));
+                });
+
+            $permissions = $permissions->paginate($request->integer('per_page', max($permissions->count(), 1)));
+
+            return $this->successResponse(
+                new PermissionCollection($permissions),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    protected function rules(?Model $model): array
+    public function find(PermissionFindRequest $request, $id)
     {
-        return [
-            'name' => ['required', 'string', 'max:100', 'regex:/^[a-z0-9_.]+$/', Rule::unique('permissions', 'name')->where('guard_name', 'api')->ignore($model?->id)],
-            'title' => ['required', 'string', 'max:150'],
-            'description' => ['nullable', 'string', 'max:255'],
-        ];
+        try {
+            $permission = Permission::findOrFail($id);
+
+            return $this->successResponse(
+                new PermissionResource($permission),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 
-    public function delete(Request $request, $id)
+    public function store(PermissionStoreRequest $request)
     {
-        return $this->errorResponse(['message' => 'Los permisos no se eliminan.'], 405);
+        try {
+            $permission = new Permission();
+            $permission->name = $request->input('name');
+            $permission->title = $request->input('title');
+            $permission->description = $request->input('description');
+            $permission->save();
+
+            return $this->successResponse(
+                new PermissionResource($permission),
+                $this->getMessage('Success'),
+                201
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
+    }
+
+    public function update(PermissionUpdateRequest $request, $id)
+    {
+        try {
+            $permission = Permission::findOrFail($id);
+            $permission->name = $request->input('name');
+            $permission->title = $request->input('title');
+            $permission->description = $request->input('description');
+            $permission->save();
+
+            return $this->successResponse(
+                new PermissionResource($permission),
+                $this->getMessage('Success'),
+                200
+            );
+        } catch (\Throwable $e) {
+            return $this->errorResponse(
+                [
+                    'message' => $this->getMessage(class_basename($e)),
+                    'error' => $e->getMessage()
+                ],
+                $this->getCode(class_basename($e))
+            );
+        }
     }
 }
